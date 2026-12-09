@@ -179,10 +179,13 @@ def make_parser():
     return p
 
 
+from rag_core import shared_lock
+
+
 def main():
     a=make_parser().parse_args()
     if a.command=='_query': query_worker(a);return
-    with lock():
+    with (lock() if a.command == 'refresh' else shared_lock()):
         if a.command=='refresh': refresh(a.force);return
         if a.command=='search':
             require_fresh()

@@ -114,13 +114,44 @@ def index_python():
 
 
 def environment():
-    return {**os.environ, 'PYTHONIOENCODING': 'utf-8', 'HF_HUB_OFFLINE': '1', 'TRANSFORMERS_OFFLINE': '1'}
+    env = {
+        **os.environ,
+        'PYTHONIOENCODING': 'utf-8',
+        'PYTHONDONTWRITEBYTECODE': '1',
+        'HF_HUB_OFFLINE': '1',
+        'TRANSFORMERS_OFFLINE': '1',
+    }
+
+    rustup = shutil.which('rustup')
+
+    if rustup is None:
+        raise RuntimeError('rustup not found')
+
+    sysroot = Path(subprocess.check_output(
+        [rustup, 'run', '1.98.1', 'rustc', '--print', 'sysroot'],
+        cwd=ROOT,
+        text=True,
+        encoding='utf-8',
+        env=env,
+    ).strip())
+
+    rust_bin = sysroot / 'bin'
+
+    if not (sysroot / 'lib/rustlib/src/rust/library').is_dir():
+        raise RuntimeError('Rust 1.98.1 rust-src missing')
+
+    env['PATH'] = str(rust_bin) + os.pathsep + env.get('PATH', '')
+    env['RUSTUP_TOOLCHAIN'] = '1.98.1'
+    env['RUSTC'] = str(rust_bin / ('rustc.exe' if os.name == 'nt' else 'rustc'))
+
+    return env
 
 
 def run(args, *, capture=False, env=None, input_text=None, check=True):
     # Prompts go via stdin, not via a shell command string.
     cmd=[str(x) for x in args]
-    cmd[0]=shutil.which(cmd[0]) or cmd[0]
+    env = environment() if env is None else env
+    cmd[0]=shutil.which(cmd[0], path=env.get('PATH')) or cmd[0]
     return subprocess.run(cmd, cwd=ROOT,
                           env=environment() if env is None else env,
                           input=input_text, text=True, encoding='utf-8',
@@ -141,6 +172,91 @@ def atomic_text(path, text):
 
 def atomic_json(path, obj):
     atomic_text(path, json.dumps(obj, indent=2, ensure_ascii=True) + '\n')
+
+
+
+@contextlib.contextmanager
+def shared_lock(name='rag'):
+    p = CACHE / (name + '.lock')
+
+    if not p.is_file():
+        raise RuntimeError(
+            'Lock not initialized; run rag.py refresh outside sandbox.'
+        )
+
+    with p.open('rb') as f:
+        if os.name == 'nt':
+            import ctypes
+            import msvcrt
+            from ctypes import wintypes
+
+            class Overlapped(ctypes.Structure):
+                _fields_ = [
+                    ('Internal', ctypes.c_size_t),
+                    ('InternalHigh', ctypes.c_size_t),
+                    ('Offset', wintypes.DWORD),
+                    ('OffsetHigh', wintypes.DWORD),
+                    ('hEvent', wintypes.HANDLE),
+                ]
+
+            kernel = ctypes.WinDLL(
+                'kernel32', use_last_error=True
+            )
+
+            acquire = kernel.LockFileEx
+            acquire.argtypes = [
+                wintypes.HANDLE,
+                wintypes.DWORD,
+                wintypes.DWORD,
+                wintypes.DWORD,
+                wintypes.DWORD,
+                ctypes.POINTER(Overlapped),
+            ]
+            acquire.restype = wintypes.BOOL
+
+            release = kernel.UnlockFileEx
+            release.argtypes = [
+                wintypes.HANDLE,
+                wintypes.DWORD,
+                wintypes.DWORD,
+                wintypes.DWORD,
+                ctypes.POINTER(Overlapped),
+            ]
+            release.restype = wintypes.BOOL
+
+            handle = msvcrt.get_osfhandle(f.fileno())
+            ov = Overlapped()
+
+            # Shared, non-blocking lock on byte zero.
+            if not acquire(handle, 1, 0, 1, 0, ctypes.byref(ov)):
+                raise RuntimeError(
+                    'Cannot acquire shared RAG lock: '
+                    + str(ctypes.WinError(ctypes.get_last_error()))
+                )
+
+            try:
+                yield
+            finally:
+                if not release(handle, 0, 1, 0, ctypes.byref(ov)):
+                    raise ctypes.WinError(ctypes.get_last_error())
+
+        else:
+            import fcntl
+
+            try:
+                fcntl.flock(
+                    f.fileno(),
+                    fcntl.LOCK_SH | fcntl.LOCK_NB
+                )
+            except OSError as exc:
+                raise RuntimeError(
+                    'RAG refresh is running'
+                ) from exc
+
+            try:
+                yield
+            finally:
+                fcntl.flock(f.fileno(), fcntl.LOCK_UN)
 
 
 @contextlib.contextmanager
