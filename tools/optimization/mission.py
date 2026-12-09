@@ -1,5 +1,6 @@
 """Claude author -> independent Codex review -> reviewed persistent memory."""
 import argparse
+import contextlib
 import datetime as dt
 import json
 import os
@@ -8,7 +9,8 @@ import shutil
 import sys
 from pathlib import Path
 from rag_core import (ROOT,CACHE,TOOLS,git_text,git,run,lock,snapshot,fingerprint,digest,
-                      changed_sources,changed_worktree,worktree_fingerprint,is_infrastructure,atomic_json)
+                      changed_sources,changed_worktree,worktree_fingerprint,is_infrastructure,atomic_json,
+                      ro)
 from rag_memory import KNOW,MISSIONS,REVIEWS,ID_RE,validate_report,dependency_hashes,regenerate,read_json
 
 from upstream import Watch
@@ -90,52 +92,118 @@ def validate_review(data):
     return data
 
 
-def run_mission(spec,config,commit,max_revisions=None):
-    with Watch() as watcher:
-        return _run_mission(spec,config,commit,max_revisions,watcher)
+def resume_preflight(spec,config,report,review_path,out,head,initial,upstream):
+    """Resume an analysis stopped before its first review; never waive source checks."""
+    if spec['kind']!='analysis': raise RuntimeError('Resume currently supports analysis only')
+    if not report.is_file() or review_path.exists() or not out.is_dir():
+        raise RuntimeError('Resume requires an existing unapproved report and run logs')
+    if changed_worktree()!=[report.relative_to(ROOT).as_posix()] or git('diff','--cached','--name-only','-z'):
+        raise RuntimeError('Only the unapproved report may be dirty on resume')
+    if list(out.glob('review-*.json')) or list(out.glob('review-*.prompt.txt')) or (out/'approved.json').exists() or list(out.glob('author-2*')):
+        raise RuntimeError('Resume supports interruption before the first review only; preserve existing logs')
+    meta=read_json(out/'mission.json')
+    if meta['spec']!=spec or meta['models']!=config['tiers'][spec['tier']]:
+        raise RuntimeError('Mission spec or model configuration changed')
+    old=meta['head']
+    if not re.fullmatch(r'[0-9a-f]{40}',old): raise RuntimeError('Invalid original HEAD')
+    prompt=(out/'author-1.prompt.txt').read_text(encoding='utf-8')
+    if not (out/'author-1.txt').is_file(): raise RuntimeError('Missing completed author output')
+    if f'HEAD: {old}; upstream/main: {upstream}.' not in prompt:
+        raise RuntimeError('Original author upstream differs from current upstream')
+    expected=meta['source_fingerprint']
+    if old!=head:
+        if run(['git','merge-base','--is-ancestor',old,head],check=False).returncode:
+            raise RuntimeError('Original HEAD is not an ancestor')
+        paths=set(git('diff','--name-only','--no-renames','-z',old,head,'--').split(b'\0'))-{b''}
+        if not paths or paths-{b'.gitignore',b'tools/optimization/mission.py'}:
+            raise RuntimeError('Unexpected committed changes between author and resume')
+        if b'tools/optimization/mission.py' in paths:
+            old_runner=git('show',old+':tools/optimization/mission.py').replace(b'\r\n',b'\n')
+            new_runner=git('show',head+':tools/optimization/mission.py').replace(b'\r\n',b'\n')
+            if digest(old_runner)!='fb18ab28522edc8210903ebff5690ec03d04e19567c3e1c4af27afbcfcc7c537' or new_runner!=Path(__file__).read_bytes().replace(b'\r\n',b'\n'):
+                raise RuntimeError('Unexpected orchestrator change')
+        old_ignore=git('show',old+':.gitignore')
+        new_ignore=git('show',head+':.gitignore')
+        if b'.gitignore' in paths and new_ignore.rstrip(b'\r\n').splitlines() != old_ignore.rstrip(b'\r\n').splitlines()+[b'',b'# Serena MCP local workspace',b'/.serena/']:
+            raise RuntimeError('Unexpected .gitignore change; inspect manually')
+        # The baseline inventory includes .gitignore. Reconstruct the old snapshot
+        # from a verified index or exact Git blob with standard Windows EOL variants.
+        previous=[]
+        for path in (CACHE/'code-index.sqlite',CACHE/'code-index.previous.sqlite'):
+            if path.exists():
+                with contextlib.closing(ro(path)) as db:
+                    previous.append({p:[h,n] for p,h,n in db.execute('SELECT path,sha256,bytes FROM files')})
+        for raw in (old_ignore,old_ignore.replace(b'\r\n',b'\n').replace(b'\n',b'\r\n')):
+            candidate=dict(initial);candidate['.gitignore']=[digest(raw),len(raw)];previous.append(candidate)
+        if fingerprint(initial)!=expected and not any(fingerprint(p)==expected and changed_sources(p,initial)==['.gitignore'] for p in previous):
+            raise RuntimeError('Cannot prove original source fingerprint; refusing resume')
+    elif fingerprint(initial)!=expected:
+        raise RuntimeError('Source fingerprint changed since original author pass')
+    validate_report(report,initial)
+    print(f"[{spec['id']}] Resume checks PASS; existing author report retained (original exit status unavailable)",flush=True)
+    return old
 
-def _run_mission(spec,config,commit,max_revisions,watcher):
+
+def run_mission(spec,config,commit,max_revisions=None,resume=False):
+    with Watch() as watcher:
+        return _run_mission(spec,config,commit,max_revisions,watcher,resume)
+
+def _run_mission(spec,config,commit,max_revisions,watcher,resume=False):
     mid=spec['id']; module=spec['module']; kind=spec['kind']; tier_name=spec['tier']
     if not ID_RE.fullmatch(mid) or not ID_RE.fullmatch(module) or kind not in ('analysis','code') or tier_name not in config['tiers'] or not spec['task'].strip():
         raise ValueError('Invalid mission parameters')
-    if changed_worktree() or git('status','--porcelain=v1','-uall'):
+    if not resume and (changed_worktree() or git('status','--porcelain=v1','-uall')):
         raise RuntimeError('Start from a clean Git worktree. No automatic reset or stash.')
     if git_text('branch','--show-current')!=config['branch']: raise RuntimeError('Wrong branch; use '+config['branch'])
-    report=MISSIONS/(mid+'.json'); review_path=REVIEWS/(mid+'.json')
-    if report.exists() or review_path.exists(): raise RuntimeError('Mission ID already exists; choose a new ID')
-    out=CACHE/'rag-runs'/mid
-    if out.exists(): raise RuntimeError(f'Run ID already used: {out}; choose a new ID after inspecting logs')
-    out.mkdir(parents=True); MISSIONS.mkdir(parents=True,exist_ok=True); REVIEWS.mkdir(parents=True,exist_ok=True)
+    report=MISSIONS/(mid+'.json'); review_path=REVIEWS/(mid+'.json'); out=CACHE/'rag-runs'/mid
     head=git_text('rev-parse','HEAD'); branch=config['branch']; initial=snapshot(); tier=config['tiers'][tier_name]
-    atomic_json(out/'mission.json',{'spec':spec,'head':head,'source_fingerprint':fingerprint(initial),'models':tier})
     print(f'[{mid}] Fetching upstream and checking local indexes',flush=True)
     upstream=watcher.poll()['upstream_head']
+    original_head=head
+    if resume:
+        original_head=resume_preflight(spec,config,report,review_path,out,head,initial,upstream)
+        atomic_json(out/'resume.json',{'original_head':original_head,'resume_head':head,'report_sha256':digest(report.read_bytes()),'source_fingerprint':fingerprint(initial),'upstream':upstream})
+    else:
+        if report.exists() or review_path.exists() or out.exists(): raise RuntimeError('Mission ID already used; inspect logs or use resume')
+        out.mkdir(parents=True); MISSIONS.mkdir(parents=True,exist_ok=True); REVIEWS.mkdir(parents=True,exist_ok=True)
+        atomic_json(out/'mission.json',{'spec':spec,'head':head,'source_fingerprint':fingerprint(initial),'models':tier})
+    before_refresh=worktree_fingerprint()
     run([sys.executable,TOOLS/'rag.py','refresh'])
-    if snapshot()!=initial or changed_worktree(): raise RuntimeError('Refresh modified worktree; aborting')
+    if snapshot()!=initial or worktree_fingerprint()!=before_refresh: raise RuntimeError('Refresh modified worktree; aborting')
+    if resume and watcher.poll()['upstream_head']!=upstream: raise RuntimeError('Upstream changed during resume refresh')
     feedback=None
     rounds=config['max_revisions'] if max_revisions is None else max_revisions
     if not 0<=rounds<=3: raise ValueError('max revisions must be 0..3')
     for attempt in range(rounds+1):
         n=attempt+1
         upstream=watcher.poll()['upstream_head']
-        prompt=author_prompt(spec,head,upstream,report,config,feedback)
-        (out/f'author-{n}.prompt.txt').write_text(prompt,encoding='utf-8')
-        print(f'[{mid}] Claude {tier["author_model"]}/{tier["author_effort"]}, pass {n}',flush=True)
-        # Do not bypass permission checks. Limited shell allowlist; normal file tools.
-        allowed='Read,Glob,Grep,Edit,Write,Bash(python tools/optimization/rag.py *),Bash(git status *),Bash(git diff *),Bash(git log *),Bash(git show *),Bash(git grep *),Bash(git rev-parse *),Bash(rg *),Bash(cargo check *),Bash(cargo test *),Bash(cargo fmt --check *),Bash(rustup run 1.98.1 cargo check *),Bash(rustup run 1.98.1 cargo test *)'
-        author_cmd=['claude','-p','--model',tier['author_model'],'--effort',tier['author_effort'],'--permission-mode','acceptEdits','--allowedTools',allowed]
-        if '--max-turns' in run(['claude','--help'],capture=True).stdout: author_cmd+=['--max-turns',str(config['max_turns'])]
-        result=run(author_cmd,capture=True,input_text=prompt,check=False)
-        (out/f'author-{n}.txt').write_text(result.stdout or '',encoding='utf-8')
-        print(result.stdout or '',flush=True)
+        if resume and n==1:
+            if upstream!=read_json(out/'resume.json')['upstream']: raise RuntimeError('Upstream changed before resumed review')
+            if digest(report.read_bytes())!=read_json(out/'resume.json')['report_sha256']: raise RuntimeError('Report changed before review')
+            print(f'[{mid}] Reusing existing Claude report; skipping author invocation',flush=True)
+            author_returncode=0
+        else:
+            prompt=author_prompt(spec,head,upstream,report,config,feedback)
+            (out/f'author-{n}.prompt.txt').write_text(prompt,encoding='utf-8')
+            print(f'[{mid}] Claude {tier["author_model"]}/{tier["author_effort"]}, pass {n}',flush=True)
+            # Do not bypass permission checks. Limited shell allowlist; normal file tools.
+            allowed='Read,Glob,Grep,Edit,Write,Bash(python tools/optimization/rag.py *),Bash(git status *),Bash(git diff *),Bash(git log *),Bash(git show *),Bash(git grep *),Bash(git rev-parse *),Bash(rg *),Bash(cargo check *),Bash(cargo test *),Bash(cargo fmt --check *),Bash(rustup run 1.98.1 cargo check *),Bash(rustup run 1.98.1 cargo test *)'
+            author_cmd=['claude','-p','--model',tier['author_model'],'--effort',tier['author_effort'],'--permission-mode','acceptEdits','--allowedTools',allowed]
+            if '--max-turns' in run(['claude','--help'],capture=True).stdout: author_cmd+=['--max-turns',str(config['max_turns'])]
+            result=run(author_cmd,capture=True,input_text=prompt,check=False)
+            (out/f'author-{n}.txt').write_text(result.stdout or '',encoding='utf-8')
+            print(result.stdout or '',flush=True)
+            author_returncode=result.returncode
         current,changes=check_scope(head,branch,kind,initial,report)
         valid_error=None; checked=None; authored=None
         try:
-            if result.returncode: raise RuntimeError(f'Claude exited {result.returncode}')
+            if author_returncode: raise RuntimeError(f'Claude exited {author_returncode}')
             authored,checked=validate_report(report,current)
         except (ValueError,RuntimeError,OSError,KeyError,TypeError) as e: valid_error=str(e)
         # Review every completed author pass, including static analysis and an invalid report.
         before_review=worktree_fingerprint(); review_upstream=watcher.poll()['upstream_head']; rp=reviewer_prompt(spec,head,review_upstream,report,valid_error,config)
+        if resume:
+            rp += f'\nResumed author report from HEAD {original_head}; only Serena ignore configuration and the resume runner may have changed. Verify the retained report independently; original author exit code was not recorded.'
         if review_upstream!=upstream:
             rp += f'\nUpstream moved since author pass ({upstream} -> {review_upstream}). Explicitly check new commits for duplicate fixes and changed assumptions.'
         (out/f'review-{n}.prompt.txt').write_text(rp,encoding='utf-8')
@@ -161,7 +229,7 @@ def _run_mission(spec,config,commit,max_revisions,watcher):
             raise RuntimeError('Upstream changed after review; no approved memory or commit')
         record={'mission_id':mid,'module':module,'kind':kind,'task':spec['task'],'head_before':head,'upstream_head':upstream,
                 'source_fingerprint':fingerprint(current),'evidence':checked,'dependency_hashes':dependency_hashes(checked,current),
-                'report_sha256':digest(report.read_bytes()),'review':review,'models':tier,'attempts':n,
+                'report_sha256':digest(report.read_bytes()),'review':review,'models':tier,'attempts':n,'author_head_original':original_head,
                 'reviewed_at':dt.datetime.now(dt.timezone.utc).isoformat()}
         atomic_json(review_path,record);regenerate()
         atomic_json(out/'approved.json',record)
@@ -180,6 +248,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='command',required=True)
     q=sub.add_parser('run');q.add_argument('--id',required=True);q.add_argument('--module',required=True);q.add_argument('--kind',choices=['analysis','code'],required=True);q.add_argument('--tier',choices=['simple','standard','complex','critical'],default='standard');q.add_argument('--task',required=True);q.add_argument('--commit',action='store_true');q.add_argument('--max-revisions',type=int)
     q=sub.add_parser('batch');q.add_argument('--plan',type=Path,default=ROOT/'.agents/analysis-plan.json');q.add_argument('--limit',type=int);q.add_argument('--commit',action='store_true',required=True)
+    q=sub.add_parser('resume');q.add_argument('--id',required=True);q.add_argument('--commit',action='store_true');q.add_argument('--max-revisions',type=int)
     q=sub.add_parser('doctor')
     a=p.parse_args();config=read_json(CONFIG)
     require_cli(config)
@@ -187,6 +256,11 @@ def main():
     with lock('mission'):
         if a.command=='run':
             run_mission({k:getattr(a,k) for k in ('id','module','kind','tier','task')},config,a.commit,a.max_revisions)
+        elif a.command=='resume':
+            if not ID_RE.fullmatch(a.id): raise ValueError('Invalid mission ID')
+            meta=read_json(CACHE/'rag-runs'/a.id/'mission.json')
+            if meta['spec']['id']!=a.id: raise RuntimeError('Mission ID mismatch')
+            run_mission(meta['spec'],config,a.commit,a.max_revisions,resume=True)
         else:
             plan=read_json(a.plan)
             if not isinstance(plan,list): raise ValueError('Plan must be a list of missions')
