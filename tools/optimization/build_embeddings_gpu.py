@@ -126,22 +126,88 @@ def split_for_tokens(data, start, end, tokenizer):
     yield from split_for_tokens(data, cut, end, tokenizer)
 
 
-def prepare(src, db, files, tokenizer, fingerprint):
+def boundaries_for(src, path):
+    return sorted({point for row in src.execute('''
+        SELECT start_byte, end_byte FROM ast_symbols WHERE path=?
+        AND kind NOT IN ('use_declaration','extern_crate_declaration',
+                         'preproc_include','preproc_def')
+    ''', (path,)) for point in row})
+
+
+def plan_key(mid, path, expected, size, is_text, boundaries):
+    return digest(json.dumps([SCHEME, mid, path, expected, size, is_text, boundaries],
+                             sort_keys=True).encode())
+
+
+def check_units(db, path, data, expected, is_text):
+    rows = db.execute('SELECT start_byte,end_byte,sha256,token_count FROM units WHERE path=? ORDER BY start_byte,end_byte',(path,)).fetchall()
+    if not is_text:
+        if rows: raise RuntimeError(f'Unexpected binary vector units: {path}')
+        return 0,0
+    cursor=0; rebuilt=hashlib.sha256(); tokens=0
+    for lo,hi,h,n in rows:
+        if lo!=cursor or not lo<hi<=len(data) or not 1<=n<=MAX_TOKENS:
+            raise RuntimeError(f'Invalid cached unit coverage: {path}')
+        raw=data[lo:hi]; raw.decode('utf-8',errors='strict')
+        if digest(raw)!=h: raise RuntimeError(f'Cached unit hash mismatch: {path}')
+        rebuilt.update(raw); cursor=hi; tokens+=n
+    if cursor!=len(data) or rebuilt.hexdigest()!=expected:
+        raise RuntimeError(f'Cached reconstruction failed: {path}')
+    return len(rows),tokens
+
+
+def seed_file_plans(src, db, files, mid, tokenizer, fingerprint):
+    # Only called after the existing whole-corpus fingerprint matches.
+    db.execute('CREATE TABLE IF NOT EXISTS file_plans(path TEXT PRIMARY KEY,plan_key TEXT NOT NULL)')
+    current = {path: plan_key(mid,path,expected,size,is_text,boundaries_for(src,path))
+               for path,expected,size,is_text in files}
+    old = dict(db.execute('SELECT path,plan_key FROM file_plans'))
+    if old:
+        if old != current:
+            prepare(src,db,files,tokenizer,fingerprint,mid)
+        return
+    with db:
+        for path,expected,size,is_text in files:
+            data=verified_bytes(path,expected,size)
+            check_units(db,path,data,expected,is_text)
+            db.execute('INSERT INTO file_plans VALUES (?,?)',(path,current[path]))
+        verify_sources(files)
+    print('Incremental file-plan metadata initialized.',flush=True)
+
+
+def prepare(src, db, files, tokenizer, fingerprint, mid):
     counts = Counter()
+    db.execute('CREATE TABLE IF NOT EXISTS file_plans(path TEXT PRIMARY KEY,plan_key TEXT NOT NULL)')
     db.execute('BEGIN IMMEDIATE')
     try:
-        db.execute('DELETE FROM units')
+        old = dict(db.execute('SELECT path,plan_key FROM file_plans'))
+        live = {p for p,*_ in files}
+        for (path,) in db.execute('SELECT DISTINCT path FROM units').fetchall():
+            if path not in live: db.execute('DELETE FROM units WHERE path=?',(path,))
+        for path in old.keys()-live:
+            db.execute('DELETE FROM file_plans WHERE path=?',(path,))
         for path, expected, size, is_text in files:
             data = verified_bytes(path, expected, size)
+            boundaries = boundaries_for(src,path)
+            key=plan_key(mid,path,expected,size,is_text,boundaries)
+            if old.get(path)==key:
+                try:
+                    n,t=check_units(db,path,data,expected,is_text)
+                except (RuntimeError,UnicodeDecodeError):
+                    pass  # Rebuild a corrupt or incomplete plan rather than silently using it.
+                else:
+                    counts['reused_files']+=1
+                    counts['units']+=n; counts['tokens']+=t
+                    counts['text_files']+=int(bool(is_text))
+                    counts['text_bytes' if is_text else 'binary_bytes']+=size
+                    continue
+            counts['rebuilt_files']+=1
+            db.execute('DELETE FROM units WHERE path=?',(path,))
+            db.execute('INSERT OR REPLACE INTO file_plans VALUES (?,?)',(path,key))
             if not is_text:
-                counts['binary_bytes'] += size
-                continue  # Still covered by the original exact-byte index.
+                counts['binary_bytes']+=size
+                continue
             counts['text_files'] += 1
-            boundaries = sorted({point for row in src.execute('''
-                SELECT start_byte, end_byte FROM ast_symbols WHERE path=?
-                AND kind NOT IN ('use_declaration','extern_crate_declaration',
-                                 'preproc_include','preproc_def')
-            ''', (path,)) for point in row})
             position = 0
             rebuilt = hashlib.sha256()
             rows = []
@@ -177,7 +243,6 @@ def prepare(src, db, files, tokenizer, fingerprint):
         db.rollback()
         raise
     print('Plan verified:', dict(counts), flush=True)
-
 
 def load_model():
     import torch
@@ -330,8 +395,9 @@ def run():
         db.commit()
         row = db.execute("SELECT value FROM state WHERE key='plan'").fetchone()
         if row is None or row[0] != fingerprint:
-            prepare(src, db, files, tokenizer, fingerprint)
+            prepare(src, db, files, tokenizer, fingerprint, mid)
         else:
+            seed_file_plans(src, db, files, mid, tokenizer, fingerprint)
             print('Existing chunk plan reused.', flush=True)
         total, unique = db.execute('SELECT COUNT(*), COUNT(DISTINCT sha256) FROM units').fetchone()
         work = pending(db, mid)

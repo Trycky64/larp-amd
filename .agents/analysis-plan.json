@@ -1,0 +1,44 @@
+[
+  {
+    "id": "M01",
+    "module": "architecture",
+    "tier": "complex",
+    "kind": "analysis",
+    "task": "Map the workspace crates, application entry points, runtime flow and source relationships. Identify hot-path candidates and coverage gaps without claiming measured bottlenecks. Provide a compact architecture summary and evidence."
+  },
+  {
+    "id": "M02",
+    "module": "larp-gpu",
+    "tier": "complex",
+    "kind": "analysis",
+    "task": "Analyze GPU memory allocation, resource lifetimes, sparse resources, heap/pool management and host copies. Identify existing optimizations and candidate measurements; do not propose duplicate upstream fixes."
+  },
+  {
+    "id": "M03",
+    "module": "larp-gpu",
+    "tier": "complex",
+    "kind": "analysis",
+    "task": "Analyze draw/dispatch, queue/fence synchronization, barriers, descriptor management, pipeline creation and caching. Document existing safeguards, possible costs, and concrete profiling tests."
+  },
+  {
+    "id": "M04",
+    "module": "larp-shader",
+    "tier": "complex",
+    "kind": "analysis",
+    "task": "Analyze shader decode/lowering, wave/LDS synchronization, shader cache and replacement HLSL. Trace existing by_hash optimizations and include tables; distinguish known fixes from hypotheses."
+  },
+  {
+    "id": "M05",
+    "module": "runtime",
+    "tier": "complex",
+    "kind": "analysis",
+    "task": "Map HLE, loader, PE, core, game, formats, pipeline, audio and application runtime paths not covered by GPU/shader reports. Identify candidate CPU overheads and note unreviewed areas."
+  },
+  {
+    "id": "M06",
+    "module": "benchmark",
+    "tier": "standard",
+    "kind": "analysis",
+    "task": "Review existing diagnostics, Tracy instrumentation and benchmark controls. Produce a minimal reproducible protocol for measuring FPS, frame time, VRAM and correctness, with evidence and prioritized experiments; do not run the game or claim measurements."
+  }
+]

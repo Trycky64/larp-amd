@@ -1,0 +1,35 @@
+{
+  "branch": "optimization",
+  "max_revisions": 1,
+  "max_turns": 24,
+  "tiers": {
+    "simple": {
+      "author_model": "haiku",
+      "author_effort": "low",
+      "review_model": "gpt-6-sol",
+      "review_effort": "low",
+      "context_budget": 2500
+    },
+    "standard": {
+      "author_model": "sonnet",
+      "author_effort": "medium",
+      "review_model": "gpt-6-sol",
+      "review_effort": "medium",
+      "context_budget": 4000
+    },
+    "complex": {
+      "author_model": "opus",
+      "author_effort": "medium",
+      "review_model": "gpt-6-sol",
+      "review_effort": "medium",
+      "context_budget": 6000
+    },
+    "critical": {
+      "author_model": "opus",
+      "author_effort": "high",
+      "review_model": "gpt-6-sol",
+      "review_effort": "high",
+      "context_budget": 8000
+    }
+  }
+}
