@@ -9,3 +9,6 @@
 __pycache__/
 *.pyc
 /.venv-embeddings/
+
+# Serena MCP local workspace
+/.serena/
