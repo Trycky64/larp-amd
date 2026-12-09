@@ -11,6 +11,8 @@ from rag_core import (ROOT,CACHE,TOOLS,git_text,git,run,lock,snapshot,fingerprin
                       changed_sources,changed_worktree,worktree_fingerprint,is_infrastructure,atomic_json)
 from rag_memory import KNOW,MISSIONS,REVIEWS,ID_RE,validate_report,dependency_hashes,regenerate,read_json
 
+from upstream import Watch
+
 CONFIG=ROOT/'.agents/config.json'
 SCHEMA=ROOT/'.agents/review.schema.json'
 
@@ -89,6 +91,10 @@ def validate_review(data):
 
 
 def run_mission(spec,config,commit,max_revisions=None):
+    with Watch() as watcher:
+        return _run_mission(spec,config,commit,max_revisions,watcher)
+
+def _run_mission(spec,config,commit,max_revisions,watcher):
     mid=spec['id']; module=spec['module']; kind=spec['kind']; tier_name=spec['tier']
     if not ID_RE.fullmatch(mid) or not ID_RE.fullmatch(module) or kind not in ('analysis','code') or tier_name not in config['tiers'] or not spec['task'].strip():
         raise ValueError('Invalid mission parameters')
@@ -103,8 +109,7 @@ def run_mission(spec,config,commit,max_revisions=None):
     head=git_text('rev-parse','HEAD'); branch=config['branch']; initial=snapshot(); tier=config['tiers'][tier_name]
     atomic_json(out/'mission.json',{'spec':spec,'head':head,'source_fingerprint':fingerprint(initial),'models':tier})
     print(f'[{mid}] Fetching upstream and checking local indexes',flush=True)
-    run(['git','fetch','upstream'])
-    upstream=git_text('rev-parse','upstream/main')
+    upstream=watcher.poll()['upstream_head']
     run([sys.executable,TOOLS/'rag.py','refresh'])
     if snapshot()!=initial or changed_worktree(): raise RuntimeError('Refresh modified worktree; aborting')
     feedback=None
@@ -112,6 +117,7 @@ def run_mission(spec,config,commit,max_revisions=None):
     if not 0<=rounds<=3: raise ValueError('max revisions must be 0..3')
     for attempt in range(rounds+1):
         n=attempt+1
+        upstream=watcher.poll()['upstream_head']
         prompt=author_prompt(spec,head,upstream,report,config,feedback)
         (out/f'author-{n}.prompt.txt').write_text(prompt,encoding='utf-8')
         print(f'[{mid}] Claude {tier["author_model"]}/{tier["author_effort"]}, pass {n}',flush=True)
@@ -129,7 +135,9 @@ def run_mission(spec,config,commit,max_revisions=None):
             authored,checked=validate_report(report,current)
         except (ValueError,RuntimeError,OSError,KeyError,TypeError) as e: valid_error=str(e)
         # Review every completed author pass, including static analysis and an invalid report.
-        before_review=worktree_fingerprint(); rp=reviewer_prompt(spec,head,upstream,report,valid_error,config)
+        before_review=worktree_fingerprint(); review_upstream=watcher.poll()['upstream_head']; rp=reviewer_prompt(spec,head,review_upstream,report,valid_error,config)
+        if review_upstream!=upstream:
+            rp += f'\nUpstream moved since author pass ({upstream} -> {review_upstream}). Explicitly check new commits for duplicate fixes and changed assumptions.'
         (out/f'review-{n}.prompt.txt').write_text(rp,encoding='utf-8')
         target=out/f'review-{n}.json'
         print(f'[{mid}] Independent Codex {tier["review_model"]}/{tier["review_effort"]}',flush=True)
@@ -137,6 +145,9 @@ def run_mission(spec,config,commit,max_revisions=None):
         if worktree_fingerprint()!=before_review or snapshot()!=current: raise RuntimeError('Worktree changed during independent review')
         if rv.returncode: raise RuntimeError(f'Codex review failed ({rv.returncode}); no approval')
         review=validate_review(read_json(target))
+        latest=watcher.poll()['upstream_head']
+        if latest!=review_upstream or review_upstream!=upstream:
+            raise RuntimeError('Upstream changed during author/review pass; review preserved in run logs, no approved memory or commit. Inspect new commits and rerun with a fresh mission ID.')
         if valid_error and review['verdict']=='APPROVED': raise RuntimeError('Reviewer approved an invalid report; failing closed')
         if review['verdict']=='CHANGES_REQUESTED':
             feedback=review
@@ -146,6 +157,8 @@ def run_mission(spec,config,commit,max_revisions=None):
         # Any source change requires a refreshed index before approved memory is published.
         run([sys.executable,TOOLS/'rag.py','refresh'])
         if snapshot()!=current or worktree_fingerprint()!=before_review: raise RuntimeError('Worktree changed after approval')
+        if watcher.poll()['upstream_head']!=upstream:
+            raise RuntimeError('Upstream changed after review; no approved memory or commit')
         record={'mission_id':mid,'module':module,'kind':kind,'task':spec['task'],'head_before':head,'upstream_head':upstream,
                 'source_fingerprint':fingerprint(current),'evidence':checked,'dependency_hashes':dependency_hashes(checked,current),
                 'report_sha256':digest(report.read_bytes()),'review':review,'models':tier,'attempts':n,
