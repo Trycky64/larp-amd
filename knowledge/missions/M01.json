@@ -1,0 +1,386 @@
+{
+  "summary": "Workspace = 10 library crates + 1 binary (apps/larp, CLI 'larp'). Foundation crates: larp-core (config, repo-write policy, logging, i18n, pad) used by nearly every crate; larp-pe (read-only PE32+/import-lib parser) used by app, loader and hle; larp-tracy (Tracy macros that compile to nothing without the feature) used by app, loader, hle, gpu, shader, pipeline. Runtime flow of `larp run --execute`: larp-loader prepares/maps the original x86-64 Xbox PE natively (using larp-pe layout), larp-hle resolves imports (own modules > host pass-through > stub), app installs title-specific hooks (larp-game data) then spawns the title main thread. The title calls our D3D12.X objects (larp-gpu) directly through vtables; with put-limits at zero every list command is a call into list.rs. Draw/dispatch/mesh entries go through with_state (per-list Mutex<State>) -> draw.rs prepare/bind (redundant-state elision already present) -> host D3D12 list; other commands such as barriers call host_list and the host list directly without that mutex. Queue execute -> Host::submit (global submission lock, settle/sweep/deferred title-memory refreshes) -> host ExecuteCommandLists; present releases held work. Shaders are translated by larp-shader and host pipelines made on a background worker pool, cached on disk via larp-pipeline; a draw whose pipeline is not made can wait on the title thread within a shared per-frame budget (default 500 ms, may build the graphics pipeline in place) and is dropped if still not ready. Application sources at HEAD are identical to baseline 6b5c936 and upstream/main has no commits beyond HEAD. Hot-path candidates and any frame-time/visual effects of pipeline waits are static hypotheses only; nothing was measured. Coverage gaps: no benches; list.rs, queue.rs, primitive.rs have no unit tests; draw.rs has two tests (one ignored, needs D3D12).",
+  "evidence": [
+    {
+      "path": "Cargo.toml",
+      "start_line": 1,
+      "end_line": 23,
+      "claim": "Workspace members are crates/* and apps/*; ten internal crates: larp-core, -pe, -loader, -hle, -gpu, -shader, -formats, -pipeline, -game, -tracy."
+    },
+    {
+      "path": "Cargo.toml",
+      "start_line": 61,
+      "end_line": 82,
+      "claim": "Build profiles: deps at opt-level 2 in dev; release uses thin LTO explicitly so larp-hle -> larp-gpu calls can inline; diag and tracy profiles inherit release."
+    },
+    {
+      "path": "apps/larp/Cargo.toml",
+      "start_line": 10,
+      "end_line": 41,
+      "claim": "The single binary depends on core, pe, loader, hle, shader(host), game, tracy; features diagnostics, tracy, aftermath forward to library crates."
+    },
+    {
+      "path": "crates/larp-hle/Cargo.toml",
+      "start_line": 10,
+      "end_line": 21,
+      "claim": "larp-hle depends on larp-core, larp-gpu, larp-loader, larp-pe, larp-formats, larp-game, larp-tracy, opus-pure, zlib-rs: it is the hub between title imports and the GPU layer."
+    },
+    {
+      "path": "crates/larp-gpu/Cargo.toml",
+      "start_line": 10,
+      "end_line": 20,
+      "claim": "larp-gpu depends on larp-shader, larp-pipeline, larp-formats, larp-core, larp-tracy (no dependency on hle/loader)."
+    },
+    {
+      "path": "crates/larp-game/Cargo.toml",
+      "start_line": 10,
+      "end_line": 20,
+      "claim": "larp-game (title-specific data/patches) depends on core, formats and, on Windows, larp-loader."
+    },
+    {
+      "path": "apps/larp/src/main.rs",
+      "start_line": 169,
+      "end_line": 231,
+      "claim": "Entry point: logging/tracy/i18n init, then CLI dispatch to inspect, census, lib-exports, shader-info, translate (offline), run (advisor/mods only with --execute)."
+    },
+    {
+      "path": "apps/larp/src/run.rs",
+      "start_line": 21,
+      "end_line": 52,
+      "claim": "Run flow start: read exe, larp_loader::prepare, larp_game::identify by hash, shader/pipeline/dstorage caches set, larp_loader::load, watchdog hooks, original bytes dropped."
+    },
+    {
+      "path": "apps/larp/src/run.rs",
+      "start_line": 60,
+      "end_line": 119,
+      "claim": "HleResolver with HostPolicy, title manifest/storage/drives, console model, card budget, title DLLs loaded and imports bound for DLLs then exe."
+    },
+    {
+      "path": "apps/larp/src/run.rs",
+      "start_line": 171,
+      "end_line": 236,
+      "claim": "With --execute: low-4G cushion, thread placement, crash reporting, many hash-gated title hooks (subrender, bvh, pieces, stream pager, mips, render phases, descriptor tables, dlss, copyback...), mouse hook, then spawn_main and join."
+    },
+    {
+      "path": "crates/larp-loader/src/lib.rs",
+      "start_line": 1,
+      "end_line": 22,
+      "claim": "Loader runs title x86-64 code natively: patch image to a DLL, let Windows map it, bind imports through ImportResolver, stub unresolved imports, run TLS callbacks and entry on its own thread."
+    },
+    {
+      "path": "crates/larp-hle/src/lib.rs",
+      "start_line": 3,
+      "end_line": 12,
+      "claim": "Import policy: console-only APIs implemented in modules, Windows API sets passed to host (overridden where console differs), others stubbed."
+    },
+    {
+      "path": "crates/larp-hle/src/lib.rs",
+      "start_line": 96,
+      "end_line": 113,
+      "claim": "Resolution order: registry::lookup (HLE) then host policy then Missing."
+    },
+    {
+      "path": "crates/larp-hle/src/modules/d3d12x.rs",
+      "start_line": 14,
+      "end_line": 75,
+      "claim": "d3d12_xs.dll exports map to larp_gpu (device::create, root serialize); device creation installs the title XMem allocator and a GPU-failure handler; shader/pipeline cache dirs configured here."
+    },
+    {
+      "path": "crates/larp-gpu/src/lib.rs",
+      "start_line": 1,
+      "end_line": 16,
+      "claim": "Design: list put-limits are kept at zero so every D3D12.X command arrives as a call into larp-gpu and is replayed on host D3D12; title GPU addresses are CPU addresses."
+    },
+    {
+      "path": "crates/larp-gpu/src/list.rs",
+      "start_line": 2258,
+      "end_line": 2324,
+      "claim": "Title-callable draw/dispatch/mesh entries count the call and forward to draw::State through with_state."
+    },
+    {
+      "path": "crates/larp-gpu/src/list.rs",
+      "start_line": 145,
+      "end_line": 156,
+      "claim": "with_state resolves the host list and locks the per-title-list Mutex<State> for each command routed through it (not necessarily every recorded command)."
+    },
+    {
+      "path": "crates/larp-gpu/src/draw.rs",
+      "start_line": 6186,
+      "end_line": 6248,
+      "claim": "State::draw: masked check, prepare, optional rectangle expansion, note_program, DrawInstanced on host list, counters; non-ready draws are dropped."
+    },
+    {
+      "path": "crates/larp-gpu/src/draw.rs",
+      "start_line": 2845,
+      "end_line": 2876,
+      "claim": "prepare_for: skip check, host pipeline lookup, quad variant, bind, input_buffers, targets_used."
+    },
+    {
+      "path": "crates/larp-gpu/src/draw.rs",
+      "start_line": 2885,
+      "end_line": 2959,
+      "claim": "Vertex/index buffer binding already elided via keys (refresh_key, stage seq, frame); otherwise memo.find + shadow.refresh per slot."
+    },
+    {
+      "path": "crates/larp-gpu/src/draw.rs",
+      "start_line": 3030,
+      "end_line": 3090,
+      "claim": "bind elides redundant SetDescriptorHeaps, root signature and SetPipelineState by comparing cached host values."
+    },
+    {
+      "path": "crates/larp-gpu/src/draw.rs",
+      "start_line": 3091,
+      "end_line": 3195,
+      "claim": "Per draw, for each pipeline stage: table lists / sampler tables, memory_ready, user-data constants computed and sent (scratch vectors reused)."
+    },
+    {
+      "path": "crates/larp-gpu/src/draw.rs",
+      "start_line": 6277,
+      "end_line": 6364,
+      "claim": "Rectangle draws: per slot a Vec of elements is collected, scratch allocated, a boxed deferred closure expands vertices on the CPU at submit (with an extra Vec copy for piece system copies)."
+    },
+    {
+      "path": "crates/larp-gpu/src/queue.rs",
+      "start_line": 685,
+      "end_line": 743,
+      "claim": "Queue execute: non-null queues go through submit_cut; otherwise lists may be held, else host.execute, tables_done and release_held."
+    },
+    {
+      "path": "crates/larp-gpu/src/queue.rs",
+      "start_line": 973,
+      "end_line": 1009,
+      "claim": "Present runs everything queues still hold (waits passed unmet) and advances the frame counter."
+    },
+    {
+      "path": "crates/larp-gpu/src/host.rs",
+      "start_line": 9426,
+      "end_line": 9529,
+      "claim": "Host::submit holds the global `submitted` lock from preparation, settles flights when not late, sweeps, makes waiting descriptors, frees slots, orders queues."
+    },
+    {
+      "path": "crates/larp-gpu/src/host.rs",
+      "start_line": 765,
+      "end_line": 781,
+      "claim": "sweep runs stage::sweep on each call and the heavier idle let-go at most once per second."
+    },
+    {
+      "path": "crates/larp-gpu/src/host.rs",
+      "start_line": 3948,
+      "end_line": 3951,
+      "claim": "Late (asynchronous 'flights') submission is the default unless LARP_GPU_TIMING is set."
+    },
+    {
+      "path": "crates/larp-gpu/src/host.rs",
+      "start_line": 11782,
+      "end_line": 11800,
+      "claim": "Deferred title-memory reads/refreshes are boxed steps run per list at submission (run_deferred, batched; comment cites a 174 MB buffer read by most lists)."
+    },
+    {
+      "path": "crates/larp-gpu/src/shadow.rs",
+      "start_line": 1829,
+      "end_line": 1838,
+      "claim": "Shadow::refresh defers the title-memory to host-copy update to submit (defer_refresh); layer-owned copies are only held."
+    },
+    {
+      "path": "crates/larp-gpu/src/pipeline.rs",
+      "start_line": 576,
+      "end_line": 651,
+      "claim": "host_pipeline/quad_pipeline return None while a pipeline is still being made; is_skipped checks a OnceLock env list (empty by default)."
+    },
+    {
+      "path": "crates/larp-gpu/src/pipeline/make.rs",
+      "start_line": 1655,
+      "end_line": 1688,
+      "claim": "Host pipelines are made on a below-normal-priority worker pool (default 3/4 of logical cores, clamp 2..24; at most 8 on AMD unless LARP_PRELOAD_THREADS)."
+    },
+    {
+      "path": "crates/larp-gpu/src/shader_cache.rs",
+      "start_line": 1,
+      "end_line": 10,
+      "claim": "Translated shaders are cached on disk keyed by container content, translator digest and by-hash rules, through larp-pipeline's content-addressed cache."
+    },
+    {
+      "path": "crates/larp-tracy/src/lib.rs",
+      "start_line": 284,
+      "end_line": 304,
+      "claim": "zone_fine is runtime-gated by LARP_TRACY_FINE with the tracy feature and maps to zone! (the off variant) without it."
+    },
+    {
+      "path": "crates/larp-gpu/src/host.rs",
+      "start_line": 10958,
+      "end_line": 10978,
+      "claim": "In non-diagnostics builds note_program only allocates/encodes a marker when DRED is on."
+    },
+    {
+      "path": "crates/larp-gpu/src/draw.rs",
+      "start_line": 322,
+      "end_line": 323,
+      "claim": "One of the two tests in draw.rs is #[ignore] because it requires a real D3D12 device."
+    },
+    {
+      "path": "crates/larp-gpu/src/list.rs",
+      "start_line": 1013,
+      "end_line": 1051,
+      "claim": "The title-callable barrier entry calls host_list directly, translates barriers into a per-call Vec (plus a UAV barrier for buffers) and calls host ResourceBarrier without with_state or the per-list State mutex."
+    },
+    {
+      "path": "crates/larp-gpu/src/pipeline/make.rs",
+      "start_line": 562,
+      "end_line": 600,
+      "claim": "pipeline::make::ready: when the pipeline is not made it is requested and raised, then the calling (title) thread waits via wait_budgeted (opt-in LARP_PIPELINE_WAIT_MS), wait_for (waits_for_all, unbounded) or the default wait (+ wait_lasting for lasting pipelines); it returns None if still not made."
+    },
+    {
+      "path": "crates/larp-gpu/src/pipeline/make.rs",
+      "start_line": 1492,
+      "end_line": 1516,
+      "claim": "Default wait runs under a per-frame budget shared across threads and, for graphics pipelines it can claim, builds the pipeline on the calling thread (make_here); wait_budgeted only waits for a worker."
+    },
+    {
+      "path": "crates/larp-gpu/src/pipeline/make.rs",
+      "start_line": 552,
+      "end_line": 552,
+      "claim": "The default per-frame wait budget WAIT_BUDGET is 500 ms."
+    },
+    {
+      "path": "crates/larp-core/src/lib.rs",
+      "start_line": 1,
+      "end_line": 15,
+      "claim": "larp-core is shared plumbing: config (user file locations outside the repo), policy (refuses writing game-derived data into the source tree), logging, i18n, pad."
+    },
+    {
+      "path": "crates/larp-pe/src/lib.rs",
+      "start_line": 1,
+      "end_line": 15,
+      "claim": "larp-pe is a read-only PE32+ (x86-64) and COFF import-library parser; patching lives in larp-loader, which uses the raw offsets from larp_pe::layout."
+    },
+    {
+      "path": "crates/larp-tracy/src/lib.rs",
+      "start_line": 1,
+      "end_line": 25,
+      "claim": "larp-tracy centralizes Tracy instrumentation (zone!, zone_fine!, frame marks, plots, card rows, thread names); without the tracy feature every macro compiles to nothing."
+    },
+    {
+      "path": "crates/larp-loader/Cargo.toml",
+      "start_line": 10,
+      "end_line": 16,
+      "claim": "larp-loader depends on larp-core, larp-pe and larp-tracy."
+    },
+    {
+      "path": "crates/larp-loader/src/prepare.rs",
+      "start_line": 4,
+      "end_line": 5,
+      "claim": "The loader's image preparation imports larp_pe layout constants, ImageInfo and PeError, i.e. larp-pe feeds the run flow's prepare step."
+    },
+    {
+      "path": "apps/larp/src/main.rs",
+      "start_line": 170,
+      "end_line": 174,
+      "claim": "The binary starts with larp_core::logging::init, larp_tracy thread naming / wait_for_profiler and larp_core::i18n initialization."
+    }
+  ],
+  "findings": [
+    {
+      "title": "Layered architecture: larp (app) -> larp-hle -> larp-gpu -> larp-shader/larp-pipeline/larp-formats; larp-loader runs title code natively using larp-pe's read-only parser; larp-game holds title-specific hooks/data; larp-core (config/policy/logging/i18n) and larp-tracy (instrumentation, no-op without feature) are foundation crates depended on by most others",
+      "status": "observation",
+      "evidence": [0, 2, 3, 4, 5, 6, 10, 11, 12, 13, 14, 40, 41, 42, 43, 44, 45],
+      "next_test": "cargo tree -p larp --edges normal --depth 1 per crate to confirm the edge list on the target configuration."
+    },
+    {
+      "title": "Runtime flow of `larp run --execute`: core/tracy init -> prepare (larp-pe) /load/bind -> hash-gated hooks -> spawn title main; title then calls larp-gpu vtables directly. Draw/dispatch/mesh go list.rs -> with_state (per-list mutex) -> draw::State; barriers and other non-with_state commands go straight to the host list",
+      "status": "observation",
+      "evidence": [45, 7, 8, 9, 13, 14, 15, 16, 36, 23, 24],
+      "next_test": "Run a Tracy-profile build and confirm thread names ('title: submits', 'title: presents') and zones match this order."
+    },
+    {
+      "title": "Hot-path candidate: per-draw CPU path (with_state mutex for draw/dispatch, pipeline lookup, bind per stage with table lists/user data) despite existing heap/root/PSO/input/target elision",
+      "status": "hypothesis",
+      "evidence": [15, 16, 17, 18, 19, 20, 21, 30],
+      "next_test": "cargo build --profile tracy -p larp --features tracy; run a fixed scene with LARP_TRACY_FINE=1 and compare 'list: draw' and 'draw: bind (pipeline, roots, tables)' zone totals per frame against frame time."
+    },
+    {
+      "title": "Minor candidate: barrier entry allocates a Vec per call for translated barriers",
+      "status": "hypothesis",
+      "evidence": [36],
+      "next_test": "Count barrier calls per frame in a Tracy capture ('list: barrier' with LARP_TRACY_FINE=1) before considering a SmallVec/scratch change."
+    },
+    {
+      "title": "Hot-path candidate: submission serialized under Host::submitted with settle/sweep/descriptor make_waiting and deferred title-memory refresh copies at submit",
+      "status": "hypothesis",
+      "evidence": [25, 26, 27, 28, 29, 23],
+      "next_test": "Tracy capture of submit zones (Plan/Blocked/Sweep/Begin) and the 'steps of a list' zone; correlate with bytes refreshed per submission (diagnostics copystat) on the baseline scene."
+    },
+    {
+      "title": "Minor candidate: rectangle-topology draws allocate a Vec per slot per draw plus a boxed closure and, for piece system copies, a temporary Vec at submit",
+      "status": "hypothesis",
+      "evidence": [22, 17],
+      "next_test": "Count RECTANGLES draws per frame (diagnostics) before considering; only worth changing if frequent and visible in a profile."
+    },
+    {
+      "title": "Pipeline readiness code path: shader translation/pipeline creation run on a worker pool with disk caches, but a draw needing an unmade pipeline waits on the title thread (default: shared 500 ms per-frame budget, possibly building the graphics pipeline in place; opt-in budgeted or unbounded modes) and the draw is dropped if the pipeline is still not ready",
+      "status": "observation",
+      "evidence": [30, 31, 32, 17, 37, 38, 39],
+      "next_test": "Read wait_for/wait_lasting/until_made fully and confirm which mode is active in default runs (log line from waits_for_all)."
+    },
+    {
+      "title": "Effect of pipeline waits/drops: first-use frame-time spikes and missing geometry (pop-in) on cold caches, and negligible steady-state cost on warm caches",
+      "status": "hypothesis",
+      "evidence": [37, 38, 39, 17],
+      "next_test": "Tracy capture of 'pipeline: wait in the frame's budget' zones plus dropped-draw counts, cold (empty shader/pipeline cache) vs warm cache, on the same scene; compare frame-time distribution and screenshots."
+    },
+    {
+      "title": "Release builds compile out most instrumentation (diagnostics cfg, tracy feature, DRED-gated markers)",
+      "status": "observation",
+      "evidence": [33, 34, 42, 1],
+      "next_test": "Inspect release disassembly or compare release vs tracy-build frame time on the same scene."
+    },
+    {
+      "title": "Coverage gaps: no benches anywhere; list.rs, queue.rs, primitive.rs have no #[test]; draw.rs has 2 tests (1 ignored, needs D3D12); larp-pe, larp-pipeline, larp-tracy have none and larp-loader only callhook.rs",
+      "status": "observation",
+      "evidence": [35],
+      "next_test": "Add CPU-only unit tests (e.g. primitive::expand_rects, input-key elision) and a reproducible capture/benchmark harness before any optimization claim."
+    },
+    {
+      "title": "No upstream divergence to reconcile: apps/crates/Cargo files identical to baseline 6b5c936 and upstream/main has 0 commits beyond HEAD",
+      "status": "observation",
+      "evidence": [0],
+      "next_test": "Re-run git rev-list --count HEAD..upstream/main after fetching before each code mission."
+    }
+  ],
+  "decisions": [],
+  "tests": [
+    {
+      "command": "git diff --stat 6b5c936a56d376f6b3d24225be9cd855eae73b5a HEAD -- apps crates Cargo.toml Cargo.lock",
+      "result": "PASS",
+      "details": "Empty output (re-run during revision): no application/crate source differences from baseline."
+    },
+    {
+      "command": "git rev-list --count HEAD..upstream/main",
+      "result": "PASS",
+      "details": "0 (re-run during revision; local upstream/main ref, not re-fetched)."
+    },
+    {
+      "command": "git grep -c -E \"#\\[test\\]\" -- apps crates tools/audio-tests",
+      "result": "PASS",
+      "details": "Per-file test counts; list.rs, queue.rs, primitive.rs, larp-pe, larp-pipeline absent (zero). Glob {crates,apps}/**/benches/** found nothing."
+    },
+    {
+      "command": "python tools/optimization/rag.py search \"ExecuteCommandLists submit ...\" --budget 5000 --top 6 --expand 0",
+      "result": "FAIL",
+      "details": "RAG ERROR: stale source index (.serena/.gitignore, .serena/project.yml). Index not refreshed by this mission; analysis used git grep and exact reads instead."
+    },
+    {
+      "command": "cargo build / cargo test / benchmarks",
+      "result": "NOT_RUN",
+      "details": "Analysis-only static mission; no performance measurement performed."
+    }
+  ],
+  "limitations": [
+    "All hot-path statements and all frame-time/visual effects of pipeline waits are static hypotheses; no profile, capture or benchmark was taken.",
+    "RAG search unusable (stale index from untracked .serena files); retrieval relied on git grep/exact reads, so coverage of host.rs (~15k lines), draw.rs (~7.3k), shadow.rs (~5.2k) and larp-shader emit is partial.",
+    "Not every list.rs entry was classified as with_state vs direct host_list; only draw/dispatch/mesh (with_state) and barrier (direct) were read.",
+    "Did not trace submit_cut, release_held, run_deferred internals, descriptor table_lists, framewaits::happened cost per draw, or wait_for/wait_lasting/until_made in full.",
+    "larp-hle modules other than d3d12x (audio, dstorage, gameinput, xmem) were not analysed for runtime cost.",
+    "Test counts are #[test] attribute counts, not executed coverage; some tests are ignored/GPU-dependent.",
+    "upstream/main comparison used the local ref without fetching."
+  ]
+}

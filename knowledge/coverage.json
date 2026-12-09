@@ -1,1 +1,375 @@
-{"meaning":"Reviewed evidence ranges, not exhaustive audit coverage","files":{}}
+{
+  "meaning": "Reviewed evidence ranges, not exhaustive audit coverage",
+  "files": {
+    "Cargo.toml": [
+      {
+        "mission_id": "M01",
+        "start_line": 1,
+        "end_line": 23,
+        "file_sha256": "f12875b281c7c1548055e1cfe07a2d55b6095be1f0552ff40b612dae4927c811",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      },
+      {
+        "mission_id": "M01",
+        "start_line": 61,
+        "end_line": 82,
+        "file_sha256": "f12875b281c7c1548055e1cfe07a2d55b6095be1f0552ff40b612dae4927c811",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      }
+    ],
+    "apps/larp/Cargo.toml": [
+      {
+        "mission_id": "M01",
+        "start_line": 10,
+        "end_line": 41,
+        "file_sha256": "3c60da6329b1885f9809d308d77a3936fac963693a886d1771482f0a421fcfa2",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      }
+    ],
+    "apps/larp/src/main.rs": [
+      {
+        "mission_id": "M01",
+        "start_line": 169,
+        "end_line": 231,
+        "file_sha256": "e52262d770b1be946492155d973e1ac76928a0a7245f2a9e173db02619d0e090",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      },
+      {
+        "mission_id": "M01",
+        "start_line": 170,
+        "end_line": 174,
+        "file_sha256": "e52262d770b1be946492155d973e1ac76928a0a7245f2a9e173db02619d0e090",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      }
+    ],
+    "apps/larp/src/run.rs": [
+      {
+        "mission_id": "M01",
+        "start_line": 21,
+        "end_line": 52,
+        "file_sha256": "c4a29c49c4767404fbc642ed2e363a1596359367724698fd0bfc18ae4ae72750",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      },
+      {
+        "mission_id": "M01",
+        "start_line": 60,
+        "end_line": 119,
+        "file_sha256": "c4a29c49c4767404fbc642ed2e363a1596359367724698fd0bfc18ae4ae72750",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      },
+      {
+        "mission_id": "M01",
+        "start_line": 171,
+        "end_line": 236,
+        "file_sha256": "c4a29c49c4767404fbc642ed2e363a1596359367724698fd0bfc18ae4ae72750",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      }
+    ],
+    "crates/larp-core/src/lib.rs": [
+      {
+        "mission_id": "M01",
+        "start_line": 1,
+        "end_line": 15,
+        "file_sha256": "05038e563c7325bfd9ad7788b1193836f7fe8cc7ea1c056a12089b46e3d97aba",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      }
+    ],
+    "crates/larp-game/Cargo.toml": [
+      {
+        "mission_id": "M01",
+        "start_line": 10,
+        "end_line": 20,
+        "file_sha256": "79ea8f1992c062de68cf8030be804088dfb7341485db90bd112f2695e53023f0",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      }
+    ],
+    "crates/larp-gpu/Cargo.toml": [
+      {
+        "mission_id": "M01",
+        "start_line": 10,
+        "end_line": 20,
+        "file_sha256": "a1eca7af428a1634d48d2eb63b5fbffb126d9c7f812736688ca227c4bc6931d8",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      }
+    ],
+    "crates/larp-gpu/src/draw.rs": [
+      {
+        "mission_id": "M01",
+        "start_line": 6186,
+        "end_line": 6248,
+        "file_sha256": "68ac86494950f3be9bca8bb5e8a8eda99b1b9565d09e77de570f6369e2937ec7",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      },
+      {
+        "mission_id": "M01",
+        "start_line": 2845,
+        "end_line": 2876,
+        "file_sha256": "68ac86494950f3be9bca8bb5e8a8eda99b1b9565d09e77de570f6369e2937ec7",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      },
+      {
+        "mission_id": "M01",
+        "start_line": 2885,
+        "end_line": 2959,
+        "file_sha256": "68ac86494950f3be9bca8bb5e8a8eda99b1b9565d09e77de570f6369e2937ec7",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      },
+      {
+        "mission_id": "M01",
+        "start_line": 3030,
+        "end_line": 3090,
+        "file_sha256": "68ac86494950f3be9bca8bb5e8a8eda99b1b9565d09e77de570f6369e2937ec7",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      },
+      {
+        "mission_id": "M01",
+        "start_line": 3091,
+        "end_line": 3195,
+        "file_sha256": "68ac86494950f3be9bca8bb5e8a8eda99b1b9565d09e77de570f6369e2937ec7",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      },
+      {
+        "mission_id": "M01",
+        "start_line": 6277,
+        "end_line": 6364,
+        "file_sha256": "68ac86494950f3be9bca8bb5e8a8eda99b1b9565d09e77de570f6369e2937ec7",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      },
+      {
+        "mission_id": "M01",
+        "start_line": 322,
+        "end_line": 323,
+        "file_sha256": "68ac86494950f3be9bca8bb5e8a8eda99b1b9565d09e77de570f6369e2937ec7",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      }
+    ],
+    "crates/larp-gpu/src/host.rs": [
+      {
+        "mission_id": "M01",
+        "start_line": 9426,
+        "end_line": 9529,
+        "file_sha256": "9e7733dddc9be0f1ed7399a7e154db537efa4156ee12e22d7ff3c344a3c6bad4",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      },
+      {
+        "mission_id": "M01",
+        "start_line": 765,
+        "end_line": 781,
+        "file_sha256": "9e7733dddc9be0f1ed7399a7e154db537efa4156ee12e22d7ff3c344a3c6bad4",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      },
+      {
+        "mission_id": "M01",
+        "start_line": 3948,
+        "end_line": 3951,
+        "file_sha256": "9e7733dddc9be0f1ed7399a7e154db537efa4156ee12e22d7ff3c344a3c6bad4",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      },
+      {
+        "mission_id": "M01",
+        "start_line": 11782,
+        "end_line": 11800,
+        "file_sha256": "9e7733dddc9be0f1ed7399a7e154db537efa4156ee12e22d7ff3c344a3c6bad4",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      },
+      {
+        "mission_id": "M01",
+        "start_line": 10958,
+        "end_line": 10978,
+        "file_sha256": "9e7733dddc9be0f1ed7399a7e154db537efa4156ee12e22d7ff3c344a3c6bad4",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      }
+    ],
+    "crates/larp-gpu/src/lib.rs": [
+      {
+        "mission_id": "M01",
+        "start_line": 1,
+        "end_line": 16,
+        "file_sha256": "0501372daf6bbf1832b20669a93962173dacbada37dcf4ec1c396acf80f5683a",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      }
+    ],
+    "crates/larp-gpu/src/list.rs": [
+      {
+        "mission_id": "M01",
+        "start_line": 2258,
+        "end_line": 2324,
+        "file_sha256": "8e1fa116354a8e1f82b98a69bf66562cef9cdad2b6d88cfa27a8eac4cf38656a",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      },
+      {
+        "mission_id": "M01",
+        "start_line": 145,
+        "end_line": 156,
+        "file_sha256": "8e1fa116354a8e1f82b98a69bf66562cef9cdad2b6d88cfa27a8eac4cf38656a",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      },
+      {
+        "mission_id": "M01",
+        "start_line": 1013,
+        "end_line": 1051,
+        "file_sha256": "8e1fa116354a8e1f82b98a69bf66562cef9cdad2b6d88cfa27a8eac4cf38656a",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      }
+    ],
+    "crates/larp-gpu/src/pipeline.rs": [
+      {
+        "mission_id": "M01",
+        "start_line": 576,
+        "end_line": 651,
+        "file_sha256": "986d87f1ec16a80a823bcb608946bf4897573755dd4a9f0ad8d7b9d9404c58a1",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      }
+    ],
+    "crates/larp-gpu/src/pipeline/make.rs": [
+      {
+        "mission_id": "M01",
+        "start_line": 1655,
+        "end_line": 1688,
+        "file_sha256": "63382caa344d10a817158299ef5e2a667df3e0136c498adb72580493dfbe9908",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      },
+      {
+        "mission_id": "M01",
+        "start_line": 562,
+        "end_line": 600,
+        "file_sha256": "63382caa344d10a817158299ef5e2a667df3e0136c498adb72580493dfbe9908",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      },
+      {
+        "mission_id": "M01",
+        "start_line": 1492,
+        "end_line": 1516,
+        "file_sha256": "63382caa344d10a817158299ef5e2a667df3e0136c498adb72580493dfbe9908",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      },
+      {
+        "mission_id": "M01",
+        "start_line": 552,
+        "end_line": 552,
+        "file_sha256": "63382caa344d10a817158299ef5e2a667df3e0136c498adb72580493dfbe9908",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      }
+    ],
+    "crates/larp-gpu/src/queue.rs": [
+      {
+        "mission_id": "M01",
+        "start_line": 685,
+        "end_line": 743,
+        "file_sha256": "2611204309c487193a6c12cbc11a721e544594257789b6f4044e922a25518ace",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      },
+      {
+        "mission_id": "M01",
+        "start_line": 973,
+        "end_line": 1009,
+        "file_sha256": "2611204309c487193a6c12cbc11a721e544594257789b6f4044e922a25518ace",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      }
+    ],
+    "crates/larp-gpu/src/shader_cache.rs": [
+      {
+        "mission_id": "M01",
+        "start_line": 1,
+        "end_line": 10,
+        "file_sha256": "db20dfa82bd9b2ff41c62ec2ca928b38e62583637fbba4e75881a3ffe5ace400",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      }
+    ],
+    "crates/larp-gpu/src/shadow.rs": [
+      {
+        "mission_id": "M01",
+        "start_line": 1829,
+        "end_line": 1838,
+        "file_sha256": "cb7286068e1b19ae74aac9ecd4b945a25cfbaa3caf5c383ec4c2eb21dcc413f4",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      }
+    ],
+    "crates/larp-hle/Cargo.toml": [
+      {
+        "mission_id": "M01",
+        "start_line": 10,
+        "end_line": 21,
+        "file_sha256": "37c6d168ab6a74a823f69bcbf6eb0edf189b5136009b5d49b0cbe717a8b6f196",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      }
+    ],
+    "crates/larp-hle/src/lib.rs": [
+      {
+        "mission_id": "M01",
+        "start_line": 3,
+        "end_line": 12,
+        "file_sha256": "bae495d93a2a2583b5e59ac5ff78df8e48b26a7af36a2c191b1909e5e6095104",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      },
+      {
+        "mission_id": "M01",
+        "start_line": 96,
+        "end_line": 113,
+        "file_sha256": "bae495d93a2a2583b5e59ac5ff78df8e48b26a7af36a2c191b1909e5e6095104",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      }
+    ],
+    "crates/larp-hle/src/modules/d3d12x.rs": [
+      {
+        "mission_id": "M01",
+        "start_line": 14,
+        "end_line": 75,
+        "file_sha256": "c179fbbab4629ecb88bfbae8ef892ac22d871273f4575ec83578a70747b23f7a",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      }
+    ],
+    "crates/larp-loader/Cargo.toml": [
+      {
+        "mission_id": "M01",
+        "start_line": 10,
+        "end_line": 16,
+        "file_sha256": "2d8a0572b1c00dd79d86daaeb8553ebcf31ef56dc2081875fee6e128da66d3fd",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      }
+    ],
+    "crates/larp-loader/src/lib.rs": [
+      {
+        "mission_id": "M01",
+        "start_line": 1,
+        "end_line": 22,
+        "file_sha256": "af9021e3c7ad812be77c61a33f31c173454a068ebeb25a2f4790e0463955a42e",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      }
+    ],
+    "crates/larp-loader/src/prepare.rs": [
+      {
+        "mission_id": "M01",
+        "start_line": 4,
+        "end_line": 5,
+        "file_sha256": "ec237a7baa4cbb85f1c62f6cea978c7e4d775bb383cdbcff14a6de8901f61c27",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      }
+    ],
+    "crates/larp-pe/src/lib.rs": [
+      {
+        "mission_id": "M01",
+        "start_line": 1,
+        "end_line": 15,
+        "file_sha256": "5069448ea45acf4850540b68c19ad79f29b9769525c156ba3e8a97d180052ddf",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      }
+    ],
+    "crates/larp-tracy/src/lib.rs": [
+      {
+        "mission_id": "M01",
+        "start_line": 284,
+        "end_line": 304,
+        "file_sha256": "3b1b8f9c5c2119254f95f6f95a06833ecc068c06bc5e84b8cc19f5d68f1bab5c",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      },
+      {
+        "mission_id": "M01",
+        "start_line": 1,
+        "end_line": 25,
+        "file_sha256": "3b1b8f9c5c2119254f95f6f95a06833ecc068c06bc5e84b8cc19f5d68f1bab5c",
+        "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef"
+      }
+    ]
+  }
+}
