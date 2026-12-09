@@ -1,0 +1,792 @@
+{
+  "summary": "larp-gpu memory management at HEAD (application sources identical to baseline 6b5c936; upstream/main has no commits beyond HEAD, so there are no upstream fixes to duplicate) already has many memory optimizations. Placed-buffer suballocation from 128 MiB heaps (heaps.rs) uses fullest-heap-first selection, coalesces freed pieces and keeps one spare empty heap per kind. Streamed textures go into D3D12MA heaps with 4 KiB placement for small textures (texheap.rs). Ray-tracing and geometry buffers are reserved (sparse) buffers mapped in 64 KiB-tile chunks; mapping calls are batched per (resource, heap), and a chunk is unmapped after it has gone unused for 2 s (sparse.rs). The alias pool's host copies share heap memory on cards with a budget under 10 GiB (poolheap.rs, cardmem.rs). One card budget governs everything: target = budget minus max(1/16, 256 MiB), copies may be placed on the card only below 4/5 of the budget (cardmem.rs). Kept (unused, complete) mip textures form an LRU cache that Store::trim shrinks, at most once per frame, until texture-heap free space plus recently dropped bytes covers use + reserve - target; an optional LARP_KEPT_MIPS_MB cap exists because free space counts unusable holes (#889) (mips.rs). Per-pool VRAM/RAM accounting is always on (hostmem.rs). Uploads use 16 MiB arenas (staging.rs). Host copies of title memory are refreshed per 64 KiB page using write-watch (watch.rs, shadow.rs). Snapshot buffers are pooled for reuse (shadow.rs). Copies in card memory keep a buffer of hashes, not a full-size twin (host.rs). The by-address directory lives in card memory and refreshes skip copies idle for 8 frames (memory.rs). Readback reads never wait on a fence (copyback.rs). Streamed geometry pieces (pieces.rs) sit in 256 MiB reserved buffers mapped in 4 MiB chunks only where pieces lie. They are placed first fit, uploaded from the arena's system copy on the making thread (256 MiB waiting bound), and their space is reused only after in-flight submissions finish; large buffers are never released. The graphics heap (heapfeed.rs) is one card-resident copy fed only from title write announcements through reused staging arenas, with no readback or compare. GPU-owned write-combined-heap buffers (wcheap.rs: UAV/copy-destination binds, taken at creation) have card copies that are never refreshed, snapshotted, compared or written back; they get whole-buffer uploads at creation and each write-lock close through reused staging arenas, and are untaken at release. Readback objects (copyback/readbacks.rs) are also GPU-owned: only declared-written ranges are copied behind their writers into up to 4 reused read-back buffers per object, and land in title memory after completion without fence waits; CPU writes are found by whole-object hashing at lock close. Ray-tracing memory (rt.rs) uses reserved 64 KiB-chunk blocks released at the title's free behind in-flight work, and 4 MiB heap-placed slabs of 256 B leases for prebuilt structures, whose leases return only after every top level and list that could name them is gone. Candidates below are static hypotheses only; nothing was measured or benchmarked.",
+  "evidence": [
+    {
+      "path": "crates/larp-gpu/src/memory.rs",
+      "start_line": 32,
+      "end_line": 38,
+      "claim": "Numbered by-address copies are kept until idle for IDLE_FRAMES, at most COPIES (1023, up to ~4 GiB of 4 MiB windows). Every list of a by-address shader refreshes the recently named copies and declares them written, with a CPU byte compare afterwards. The authors note that a shader-written dirty-page mask would bound both costs (not implemented)."
+    },
+    {
+      "path": "crates/larp-gpu/src/memory.rs",
+      "start_line": 139,
+      "end_line": 163,
+      "claim": "Releasing orphaned numbered copies (the table holds the only Arc and the copy has been idle for 8 frames) is off unless LARP_MEMORY_ORPHANS=1, because its visual correctness has not been checked (#468). By default such copies and their host buffers stay until their number is reclaimed."
+    },
+    {
+      "path": "crates/larp-gpu/src/memory.rs",
+      "start_line": 748,
+      "end_line": 806,
+      "claim": "Existing optimization: each copy is refreshed or declared once per list, keyed by hand-out, and copies idle for IDLE_FRAMES are skipped. The comment records that previously every numbered copy was refreshed per list (over 4 GB a list, most of the 31 GB a frame asked of refreshes). The shortcut lets a pointer-chased read of an idle copy see stale bytes."
+    },
+    {
+      "path": "crates/larp-gpu/src/memory.rs",
+      "start_line": 236,
+      "end_line": 268,
+      "claim": "The directory is put in card-mapped (write-combined) memory where available, to avoid bus trips on dependent reads. The 16 KiB faults buffer stays in PC memory because the CPU reads it once a frame."
+    },
+    {
+      "path": "crates/larp-gpu/src/hostmem.rs",
+      "start_line": 1,
+      "end_line": 44,
+      "claim": "Per-pool memory accounting, by place (card or PC), exists in every build. It costs atomic adds and is read lock-free by the perf panel and a periodic log line. This is the measurement tool for VRAM hypotheses."
+    },
+    {
+      "path": "crates/larp-gpu/src/heaps.rs",
+      "start_line": 1,
+      "end_line": 48,
+      "claim": "Per-frame buffers are placed into persistent heaps instead of being committed (which caused kernel paging work). Only buffers whose taker writes every byte before reading are placed; host copies of title memory stay committed (zeroed). Heaps are released when empty, except one spare per kind. The heap driver call runs without the lock held."
+    },
+    {
+      "path": "crates/larp-gpu/src/heaps.rs",
+      "start_line": 59,
+      "end_line": 64,
+      "claim": "Heap size is 128 MiB. Buffers larger than MOST = 32 MiB are not placed and stay committed."
+    },
+    {
+      "path": "crates/larp-gpu/src/heaps.rs",
+      "start_line": 140,
+      "end_line": 168,
+      "claim": "take() runs under the global POOLS mutex. For every heap of the kind it does a linear first-fit scan of that heap's free BTreeMap, then picks the heap with the least free bytes. Cost is O(heaps x free pieces) per placement."
+    },
+    {
+      "path": "crates/larp-gpu/src/heaps.rs",
+      "start_line": 226,
+      "end_line": 261,
+      "claim": "put_back coalesces adjacent free pieces and releases an emptied heap only if another empty heap of the kind exists. The release happens outside the lock."
+    },
+    {
+      "path": "crates/larp-gpu/src/cardmem.rs",
+      "start_line": 116,
+      "end_line": 136,
+      "claim": "Card target = budget - max(budget/16, 256 MiB). Streamed-texture heap reserve = budget/16, clamped to 256 MiB..1 GiB."
+    },
+    {
+      "path": "crates/larp-gpu/src/cardmem.rs",
+      "start_line": 227,
+      "end_line": 252,
+      "claim": "may_grow bounds streamed-texture heap growth by the target. may_place allows a title-memory copy in card memory only while use plus bytes placed since the frame's look stays under 4/5 of the budget; the reservation uses an atomic fetch_update."
+    },
+    {
+      "path": "crates/larp-gpu/src/cardmem.rs",
+      "start_line": 254,
+      "end_line": 279,
+      "claim": "Alias-pool sharing is enabled when the first observed budget is under 10 GiB, or by LARP_ALIAS_SHARE. Above that, each alias-pool resource keeps its own host copy (the comment cites 9.4-9.7 GB held on the card without sharing on a Series S-like budget)."
+    },
+    {
+      "path": "crates/larp-gpu/src/poolheap.rs",
+      "start_line": 1,
+      "end_line": 49,
+      "claim": "Alias-pool packing places members into a shared heap and overlaps them only where the title shares physical pages. Its correctness relies on the title's undefined-layout barriers. The comment records 1,072 -> 387 MiB (530 resources) and 1,645 -> 476 MiB (644). Members created after the layout get their own memory."
+    },
+    {
+      "path": "crates/larp-gpu/src/sparse.rs",
+      "start_line": 1,
+      "end_line": 36,
+      "claim": "Ray-tracing structure memory, the positions pool and geometry piece buffers are reserved buffers. Chunk memory comes from heaps.rs Tiles pieces and is mapped only while spans use it; a chunk still taken but not yet mapped gives its piece back at once when its last user goes. There are ordering rules for acceleration-structure tile invariants."
+    },
+    {
+      "path": "crates/larp-gpu/src/sparse.rs",
+      "start_line": 79,
+      "end_line": 80,
+      "claim": "IDLE_US = 2,000,000: a mapped chunk with no user is unmapped only after 2 s, trading resident memory for fewer UpdateTileMappings calls (an unmeasured tuning constant)."
+    },
+    {
+      "path": "crates/larp-gpu/src/sparse.rs",
+      "start_line": 557,
+      "end_line": 590,
+      "claim": "Existing optimization: tile mapping operations are sorted and grouped so that one UpdateTileMappings call is issued per (resource, heap) group."
+    },
+    {
+      "path": "crates/larp-gpu/src/texheap.rs",
+      "start_line": 1,
+      "end_line": 38,
+      "claim": "Placed title textures use D3D12MA heaps instead of committed resources. The comment cites 171,774 placements at 0.31 ms each, 72% of long-frame time. Textures of 128 KiB or less get 4 KiB placement in separate heaps where allowed. Heap growth is gated by cardmem::may_grow."
+    },
+    {
+      "path": "crates/larp-gpu/src/staging.rs",
+      "start_line": 1,
+      "end_line": 34,
+      "claim": "Upload staging uses per-user 16 MiB arenas, reused once their last submission has finished. Uploads over 4 MiB get their own buffer. Memory is never created under the user's lock."
+    },
+    {
+      "path": "crates/larp-gpu/src/shadow.rs",
+      "start_line": 720,
+      "end_line": 752,
+      "claim": "Existing optimization: snapshot Vec<u8> buffers are pooled for reuse, with a capacity fit of [n, 4n] (minimum 1 MiB) and a cap of 8 buffers and 512 MiB kept. The comment records 1.4 GB reserved before size-aware reuse."
+    },
+    {
+      "path": "crates/larp-gpu/src/shadow.rs",
+      "start_line": 2341,
+      "end_line": 2367,
+      "claim": "When shader writes are declared, the snapshot buffer is taken at the whole copy length (pooled(total), total = self.len), even when the declared parts are a small range. Only those parts are snapshotted later."
+    },
+    {
+      "path": "crates/larp-gpu/src/shadow.rs",
+      "start_line": 3919,
+      "end_line": 3932,
+      "claim": "In every build, an upload of a readback object allocates a new zeroed Vec<u8> of the object's length, reads title memory into it, copies it into the upload memory and passes it to readbacks::sent_up. That is one heap allocation and one extra copy per such upload. Non-readback buffer objects in release builds read title memory directly into the upload memory (lines 3911-3917)."
+    },
+    {
+      "path": "crates/larp-gpu/src/host.rs",
+      "start_line": 7856,
+      "end_line": 7860,
+      "claim": "Existing optimization: the 'before' resource of a copy in card memory is a buffer of piece hashes (card_hash_bytes(size)), not a full-size twin."
+    },
+    {
+      "path": "crates/larp-gpu/src/watch.rs",
+      "start_line": 1,
+      "end_line": 28,
+      "claim": "Host-copy refreshes track title writes per 64 KiB unit, using kernel write-watch, or read-only guards on physical-page views. The comment says finer units cost more in checks than they saved."
+    },
+    {
+      "path": "crates/larp-gpu/src/copyback.rs",
+      "start_line": 18,
+      "end_line": 23,
+      "claim": "Title readback reads never wait on a copy fence; this avoids stalling the recording thread."
+    },
+    {
+      "path": "crates/larp-gpu/src/pager.rs",
+      "start_line": 1,
+      "end_line": 27,
+      "claim": "The title's streaming pager is replaced by an arena of ordinary title memory that is committed and decommitted at hand-out and release, with no page-mapping calls."
+    },
+    {
+      "path": "crates/larp-gpu/src/mips.rs",
+      "start_line": 153,
+      "end_line": 174,
+      "claim": "Module policy 'The limit': kept mip textures are a cache inside the card budget. Nothing is dropped far under the target; near it, kept textures are dropped least recently kept first until texture-heap free space >= use + reserve - target. Free space is used instead of the system's use figure because dropped pieces return to still-live heaps; the comment records an earlier run where 3.4 GB of kept textures were emptied in 6 s with use unchanged. Nothing a user holds is dropped."
+    },
+    {
+      "path": "crates/larp-gpu/src/mips.rs",
+      "start_line": 1656,
+      "end_line": 1675,
+      "claim": "Store::release: when the last user lets a host-made texture go, it enters the kept LRU (BTreeMap keyed by a tick), kept_bytes grows by its bytes, and trim() is called. Textures without host bytes leave the store at once."
+    },
+    {
+      "path": "crates/larp-gpu/src/mips.rs",
+      "start_line": 1677,
+      "end_line": 1720,
+      "claim": "Store::trim: returns early if nothing is kept or it already looked this frame (once per frame). With no budget figures, everything kept is dropped. It expires 'going' bytes whose submissions finished or that are GOING_FRAMES old, applies the optional LARP_KEPT_MIPS_MB cap first, then computes asked = (used + reserve) - target; if positive, it reads texheap::bytes() and drops oldest until (heaps - taken) + going >= asked."
+    },
+    {
+      "path": "crates/larp-gpu/src/mips.rs",
+      "start_line": 1722,
+      "end_line": 1734,
+      "claim": "drop_oldest pops the LRU head, removes it from by_name, records its bytes as going (with started submission and frame), and counts DROPPED/DROPPED_BYTES plus cardmem KEPT_DROPPED/KEPT_DROPPED_BYTES."
+    },
+    {
+      "path": "crates/larp-gpu/src/mips.rs",
+      "start_line": 1569,
+      "end_line": 1573,
+      "claim": "GOING_FRAMES = 3: dropped bytes count as heap free space for 3 frames (two frames of slot linger plus submissions running at the drop), an unmeasured constant."
+    },
+    {
+      "path": "crates/larp-gpu/src/mips.rs",
+      "start_line": 1737,
+      "end_line": 1753,
+      "claim": "LARP_KEPT_MIPS_MB sets a hard cap on kept bytes (read once, clamped to 1 TiB). Unset means no cap. The trim comment (lines 1699-1701) says it exists because heap free space counts holes in every pool that a texture of another size may not fit (#889)."
+    },
+    {
+      "path": "crates/larp-gpu/src/mips.rs",
+      "start_line": 1771,
+      "end_line": 1781,
+      "claim": "kept_bytes() exposes the kept total under the handles' lock; submission() calls Store::trim under that lock."
+    },
+    {
+      "path": "crates/larp-gpu/src/host.rs",
+      "start_line": 7365,
+      "end_line": 7369,
+      "claim": "Host::mips_send calls crate::mips::submission() at the start of every submission, so trim is attempted per submission and per release but runs its body at most once per frame."
+    },
+    {
+      "path": "crates/larp-gpu/src/texheap.rs",
+      "start_line": 165,
+      "end_line": 177,
+      "claim": "texheap::bytes() returns D3D12MA's heap bytes and taken bytes. A freed piece is heap free space; the heap returns to the system only when empty, so dropping kept textures usually lowers 'taken' and not card use."
+    },
+    {
+      "path": "crates/larp-gpu/src/cardmem.rs",
+      "start_line": 309,
+      "end_line": 356,
+      "claim": "The cardmem log line reports target, budget, over/under, per-class card bytes (kept textures moved into the Cache class), texture heap blocks, and since-last-line counts: looks over target, kept textures dropped and their MB, placements past target, own-heap textures, and 4 KiB placements. These are the existing measurement points for trim."
+    },
+    {
+      "path": "crates/larp-gpu/src/hostmem.rs",
+      "start_line": 397,
+      "end_line": 409,
+      "claim": "The hostmem account line prints the Streamed pool with its kept mip texture bytes (mips::kept_bytes, taken once per line under the handles' lock)."
+    },
+    {
+      "path": "crates/larp-gpu/src/pieces.rs",
+      "start_line": 29,
+      "end_line": 49,
+      "claim": "Streamed geometry pieces live in large card buffers of LARGE bytes. A piece over half of one gets a committed buffer of its own. A large buffer is a reserved (sparse, class Geometry) buffer mapped in CHUNK-sized chunks: a piece holds its chunks from making until its space is free again, and a chunk no piece holds is unmapped after the sparse idle time. The comment cites 611 MB of pieces held in four large buffers (1,024 MB reserved). Pieces are placed first fit to keep chunks few. Where the host lacks the tier, the buffer is committed whole. Free space is a first-fit list in 256-byte units."
+    },
+    {
+      "path": "crates/larp-gpu/src/pieces.rs",
+      "start_line": 50,
+      "end_line": 77,
+      "claim": "Host copy and lifetime: at the making, the system copy's bytes are read into upload memory on the making thread, and a vertex copy's bytes go up again at each fill. Copies go to the copy queue before the next host submission. Waiting upload bytes are bounded by MOST, and a making past the bound waits up to 1 s. Upload memory is made with no lock held. A piece lives as long as its buffer object (gbuf_release), or until the streaming allocator takes its system memory back. Freed space returns only after the submissions started before the release have finished."
+    },
+    {
+      "path": "crates/larp-gpu/src/pieces.rs",
+      "start_line": 78,
+      "end_line": 90,
+      "claim": "Several buffer objects over the same (or overlapping) bytes each get their own piece and their own upload of those bytes. Nothing is shared, because nothing tells whether the earlier object is still live, and a program's write through one object must not be seen through another. Makings over a live piece's bytes are counted, with those bytes."
+    },
+    {
+      "path": "crates/larp-gpu/src/pieces.rs",
+      "start_line": 121,
+      "end_line": 144,
+      "claim": "Constants: LARGE = 256 MiB, TAIL = 1 MiB, UNIT = 256 B, OWN = LARGE/2 (128 MiB), CHUNK = 4 MiB (chosen so that per-frame makings and releases map and unmap few chunks, since a mapping is a graphics-queue operation the copy queue then waits for), UPLOAD = 32 MiB upload buffers, OWN_UPLOAD = 8 MiB, MOST = 256 MiB of waiting upload bytes. None is documented as measured."
+    },
+    {
+      "path": "crates/larp-gpu/src/pieces.rs",
+      "start_line": 351,
+      "end_line": 389,
+      "claim": "State::settle frees resting space once its submissions have finished. Rest::Units gives units back to the large buffer's free list and hands the sparse Span out to be dropped (which releases its chunks to sparse idle handling). Only Rest::Own removes a buffer. Removed buffers and spans are dropped outside the STATE lock (reap_now). The only buffers.remove call in pieces.rs is the own-buffer path here (line 369), so large buffers are never released once made."
+    },
+    {
+      "path": "crates/larp-gpu/src/pieces.rs",
+      "start_line": 473,
+      "end_line": 512,
+      "claim": "State::room: len > OWN gets a new own committed buffer, sized len + TAIL rounded to 64 KiB. Otherwise it scans the large buffers in slot order with take_units (linear first fit over each free BTreeMap), and makes a new large buffer only if none fits. For a sparse buffer, it takes a Span over the piece's chunks; if the card has no chunk memory, the units are given back and the making is refused (counted)."
+    },
+    {
+      "path": "crates/larp-gpu/src/pieces.rs",
+      "start_line": 514,
+      "end_line": 537,
+      "claim": "State::release removes the piece from the indexes and ends staged views over it. It pushes the space (units plus span, or the own buffer's slots) onto resting, keyed by the submission count started at release, and updates the lock-free NEXT_REST mirror."
+    },
+    {
+      "path": "crates/larp-gpu/src/pieces.rs",
+      "start_line": 545,
+      "end_line": 625,
+      "claim": "Pieces' upload memory: cuts of 16-byte multiples come from the current 32 MiB upload buffer. A request over 8 MiB gets a buffer of its own. When the current buffer lacks room, a new 32 MiB buffer is made (make_upload, with no lock held) and replaces it. The replaced buffer is dropped as a spare, and the in-flight copies' clones keep it alive. Unlike staging.rs arenas, there is no pool of finished upload buffers to reuse."
+    },
+    {
+      "path": "crates/larp-gpu/src/pieces.rs",
+      "start_line": 668,
+      "end_line": 759,
+      "claim": "make: buffers outside the pager arena get no piece. Under STATE, make settles resting space, releases the object's previous piece if it was made again without an end (REMADE), and counts OVER_LIVE/OVER_BYTES when live pieces meet the new system range. It then takes room, inserts the piece into the address, system-range (64 KiB REACH) and object indexes, and outside the lock calls go_up for the whole length."
+    },
+    {
+      "path": "crates/larp-gpu/src/pieces.rs",
+      "start_line": 793,
+      "end_line": 853,
+      "claim": "go_up: wait_for_room blocks the making thread on a Condvar while waiting upload bytes exceed MOST (256 MiB), up to 1 s, counting WAITS and WAIT_TIMEOUTS. It cuts upload memory, reads title memory into it with read_title (a CPU copy into upload memory), then re-checks under STATE that the piece (by id) still exists before queuing a CopyClass::Pieces copy. A copy for a piece already released is dropped."
+    },
+    {
+      "path": "crates/larp-gpu/src/pieces.rs",
+      "start_line": 857,
+      "end_line": 878,
+      "claim": "take(): skips STATE entirely when no copies wait and no resting space is due (lock-free HAS_COPIES/NEXT_REST check). Otherwise it settles, drains copies, resets waiting bytes, drops settled objects outside the lock and wakes blocked makers."
+    },
+    {
+      "path": "crates/larp-gpu/src/pieces.rs",
+      "start_line": 883,
+      "end_line": 929,
+      "claim": "filled: a vertex copy's fill re-uploads the overlapping bytes of every piece meeting the range (one go_up each). released: the streaming allocator's take-back releases every piece whose system range meets it (called from pager.rs:710 and pager.rs:818)."
+    },
+    {
+      "path": "crates/larp-gpu/src/pieces.rs",
+      "start_line": 1207,
+      "end_line": 1215,
+      "claim": "pieces' per-frame counters (add) increment only in diagnostics builds; in release builds add is a no-op."
+    },
+    {
+      "path": "crates/larp-gpu/src/pieces.rs",
+      "start_line": 1382,
+      "end_line": 1478,
+      "claim": "Diagnostics report (called from copystat.rs:1373): makings, fills, uploads, releases, OVER_LIVE/OVER_BYTES, large/own buffers made, live pieces and MB, resting spaces, waiting upload MB, refusals, waits/timeouts. It also prints the sparse Geometry counts (reserved, held, chunks mapped, maps/unmaps per frame, copy-queue waits for mappings) and what live pieces would hold with memory steps of 64 KiB, 256 KiB, 1 MiB and 4 MiB. That is an existing measurement for the CHUNK size trade-off."
+    },
+    {
+      "path": "crates/larp-gpu/src/host.rs",
+      "start_line": 7188,
+      "end_line": 7210,
+      "claim": "Host::pieces_send: drains pieces::take, flushes pending tile mappings (sparse::send), makes the copy queue wait for them (copies_behind_tiles), sends the copies, and retires the upload and destination buffers until the submission finishes."
+    },
+    {
+      "path": "crates/larp-gpu/src/host.rs",
+      "start_line": 6728,
+      "end_line": 6752,
+      "claim": "Under LARP_OPT_COPY_BATCH, small_and_heap_send drains the pieces copies, non-readback small sends and fed-heap copies (heapfeed::take_for_send) into one copy_send_refs submission. Tile mappings are flushed only when pieces copies exist. This existing batching already merges these copy sources at submission level."
+    },
+    {
+      "path": "crates/larp-gpu/src/host.rs",
+      "start_line": 12770,
+      "end_line": 12792,
+      "claim": "Host::upload_buffer first tries a placed buffer from heaps.rs Kind::Upload heaps, mapped whole, and falls back to a committed upload resource. So pieces' 32 MiB upload buffers (= heaps.rs MOST) are normally placed resources: each replacement is a CreatePlacedResource plus Map on reused heap memory, not a kernel commit."
+    },
+    {
+      "path": "crates/larp-gpu/src/heapfeed.rs",
+      "start_line": 1,
+      "end_line": 17,
+      "claim": "The title's graphics heap gets one buffer in card memory, the layer's only copy of it. Its whole range goes up once at making (fill). After that, each range the title announces as written is copied from title memory into upload memory at once on the caller's thread, and a copy into the card buffer is queued. The copies are sent before each host submission, which waits for them. Nothing is read back or compared, and the card-only ranges (frame heaps 4 and 5) are never copy destinations."
+    },
+    {
+      "path": "crates/larp-gpu/src/heapfeed.rs",
+      "start_line": 206,
+      "end_line": 246,
+      "claim": "One global FEED mutex holds the heap, the queued copies, a staging::Staging (the reused 16 MiB arenas of staging.rs) and the card-own ranges. Upload memory is made with the lock released, because every submission takes this lock."
+    },
+    {
+      "path": "crates/larp-gpu/src/heapfeed.rs",
+      "start_line": 277,
+      "end_line": 301,
+      "claim": "Per-event copy counts and bytes, refused, dropped, faulted reads and microseconds the feed lock was held (HELD_US) are counted with count(), which is not gated on diagnostics. Upload buffers made for the feed (arenas versus own buffers, and bytes) are counted too. line() (heapfeed.rs:1476-1530, called from host.rs:13199) prints them per frame at debug level."
+    },
+    {
+      "path": "crates/larp-gpu/src/heapfeed.rs",
+      "start_line": 328,
+      "end_line": 348,
+      "claim": "Feed::queue cuts staging memory and copies the title bytes straight into the write-combined upload memory (take: safecopy, falling back to a kernel read and then zeros). It pushes one Queued copy per range, all while the feed lock is held. In diagnostics with LARP_HEAP_CHECK the bytes also go through a full PC-memory model of the heap."
+    },
+    {
+      "path": "crates/larp-gpu/src/heapfeed.rs",
+      "start_line": 366,
+      "end_line": 444,
+      "claim": "fill uploads the heap's entire range in one queue call (one staging cut, so an own upload buffer when larger than the arena limit). It then registers the heap and publishes RANGE/FED. The fed copy is made once and kept for the whole run (FED OnceLock, never let go)."
+    },
+    {
+      "path": "crates/larp-gpu/src/heapfeed.rs",
+      "start_line": 484,
+      "end_line": 558,
+      "claim": "written: ranges outside the heap return with no lock. Inside, it splits the range around the card-own ranges and queues each part (copy and enqueue in one lock section). It refuses and counts card-own bytes, releases the lock to make missing upload memory and resumes from that range. Each announcement queues its own copies: there is no merging of ranges that overlap or adjoin earlier queued ones, so bytes announced twice before a submission are copied twice."
+    },
+    {
+      "path": "crates/larp-gpu/src/heapfeed.rs",
+      "start_line": 1539,
+      "end_line": 1598,
+      "claim": "Existing measurement: when cardzones::times() (LARP_CARD_TIMES) is on, lie() sorts each send's copies by destination. It counts copies overlapping an earlier one, exactly adjacent (and adjacent in upload memory too), within 64 B, within 4 KiB, or further, and reports the resulting number of blocks. The stated purpose is to see 'what fewer and larger copies could be'."
+    },
+    {
+      "path": "crates/larp-gpu/src/heapfeed.rs",
+      "start_line": 1600,
+      "end_line": 1667,
+      "claim": "take_for_send/send drain the queued copies under the feed lock and mark their staging arenas as taken by the submission number (so arenas are reused once it finishes). They send the copies as CopyClass::Heap to the card buffer and retire own (non-arena) upload buffers until the submission finishes."
+    },
+    {
+      "path": "crates/larp-gpu/src/wcheap.rs",
+      "start_line": 34,
+      "end_line": 65,
+      "claim": "Existing optimization (GPU-owned 'taken' buffers): a write-combined-heap buffer that gbuf_create_resource allocates with an unordered-access bind (0x80) or a copy-destination bind (0x104/0x108), is not a readback ring and not a ring member (except members of the rings made inside taken_rings_making's three functions), is the GPU's from creation to release. Its host copy is a card buffer that nothing refreshes, snapshots, compares or writes back. It is taken at registration inside the creation, so no copy or view of it exists before. Its initial data, and the whole buffer at the close of each write lock, go up from title memory ahead of the next submission (shadow::owned_sends). Its release gives the range back and lets the copy go."
+    },
+    {
+      "path": "crates/larp-gpu/src/wcheap.rs",
+      "start_line": 221,
+      "end_line": 241,
+      "claim": "Readback objects are taken in registering before the general rule: the creation allocates, has the 0x80 bind and the readback mark ((mem_flags >> 3) & 2), is not the 0x980 class, lies in the coherent or write-combined heap, and regions::take succeeds. It is then registered as Taken(true), its bufobj decision is Out::ReadbackObject, and copyback::readbacks::created is called."
+    },
+    {
+      "path": "crates/larp-gpu/src/wcheap.rs",
+      "start_line": 242,
+      "end_line": 284,
+      "claim": "Ownership rule for other taken buffers: candidate = allocates, take_bind(class_bind), cpu_kind (mem_flags & 3) <= 1, not class 0x980, wholly in the write-combined heap. A candidate is left out (counted in diagnostics) if it is a ring member of a non-taken ring, a readback ring, or overlaps an existing take (regions::take fails). A taken buffer is excluded from the bufobj class (Out::GpuWrite); a non-taken allocation may become a bufobj Object instead."
+    },
+    {
+      "path": "crates/larp-gpu/src/wcheap.rs",
+      "start_line": 346,
+      "end_line": 381,
+      "claim": "create_ended: if the title's creation failed, a take made inside it is undone (readbacks::released for a readback object, regions::untake and shadow::let_go_taken), so a failed creation leaves no GPU-owned range behind."
+    },
+    {
+      "path": "crates/larp-gpu/src/wcheap.rs",
+      "start_line": 788,
+      "end_line": 805,
+      "claim": "unlocking: for a taken buffer (lock seen, mode != 1), no final range is made; shadow::taken_written sends the whole buffer from title memory to its copy. Readback objects are routed to readbacks::closing earlier (lines 754-758)."
+    },
+    {
+      "path": "crates/larp-gpu/src/wcheap.rs",
+      "start_line": 888,
+      "end_line": 893,
+      "claim": "created: a taken buffer and a buffer object get no final range (finals::end with Ended::Allocated), so the finals refresh machinery never refreshes their copies."
+    },
+    {
+      "path": "crates/larp-gpu/src/wcheap.rs",
+      "start_line": 908,
+      "end_line": 937,
+      "claim": "released (gbuf_release_parts): a bufobj object is let go; a readback object is removed (readbacks::released), its range untaken and its copy let go via shadow::let_go_taken; for cpu_kind <= 1 a taken range is untaken and its copy let go. This is the release half of the ownership rule."
+    },
+    {
+      "path": "crates/larp-gpu/src/shadow.rs",
+      "start_line": 3665,
+      "end_line": 3694,
+      "claim": "taken_written: if the taken buffer's copy exists, the whole buffer goes up now (owned_upload, Upload::Written); otherwise the table entry is marked upload = true so the bytes go up when the copy is made. The upload is always the whole buffer, never a dirty sub-range."
+    },
+    {
+      "path": "crates/larp-gpu/src/shadow.rs",
+      "start_line": 3718,
+      "end_line": 3739,
+      "claim": "let_go_taken removes the taken entries at start from the buffer table and passes their copies to host::retire; lists that still hold a copy keep it alive until they finish."
+    },
+    {
+      "path": "crates/larp-gpu/src/shadow.rs",
+      "start_line": 3841,
+      "end_line": 3865,
+      "claim": "owned_upload cuts upload memory from a staging::Staging (the reused 16 MiB arenas) under OWNED_SENDS; when no memory fits, the lock is dropped, the memory is made unlocked and the cut retried. If none can be made the upload is counted as lost (no_upload)."
+    },
+    {
+      "path": "crates/larp-gpu/src/shadow.rs",
+      "start_line": 3955,
+      "end_line": 3963,
+      "claim": "owned_sends drains the waiting taken/object/readback uploads for submission `number` and marks their arenas taken by it, so the arenas are reused once that submission finishes."
+    },
+    {
+      "path": "crates/larp-gpu/src/host.rs",
+      "start_line": 6868,
+      "end_line": 6887,
+      "claim": "small_send: owned uploads of taken buffers (CopyClass::Taken) and buffer objects (CopyClass::Object) are sent as one copy_send; readback-object uploads are partitioned out and handled separately."
+    },
+    {
+      "path": "crates/larp-gpu/src/copyback/readbacks.rs",
+      "start_line": 1,
+      "end_line": 28,
+      "claim": "Existing optimization (readback objects): members of gbuf_readback_create rings are the GPU's from creation to release: one card buffer, never refreshed from title memory, snapshotted or compared. The ranges a submission's lists declare written are copied behind that submission and land at the title's address after it has run, as the layer's own write. A read lock waits for nothing. The one CPU-written kind (vfx triangle collection, 2000 x 4 B) is detected at lock close by comparing title memory with what the layer last left there; a difference sends the whole member up."
+    },
+    {
+      "path": "crates/larp-gpu/src/copyback/readbacks.rs",
+      "start_line": 118,
+      "end_line": 136,
+      "claim": "Readback::buffer reuses a per-object read-back buffer whose last submission has finished; otherwise it makes a new one (Pool::ReadBack, object size). Only MOST = 4 buffers per object are kept; a fifth or later buffer needed while four are in flight is made and not kept (dropped after use). BUFFERS/BUFFER_BYTES count creations."
+    },
+    {
+      "path": "crates/larp-gpu/src/copyback/readbacks.rs",
+      "start_line": 362,
+      "end_line": 404,
+      "claim": "copies(): returns at once when no readback object exists (ANY). Otherwise it gathers each list's declared readback writes, clips them to the object, merges them per object across the runs, skips released objects and gets one read-back buffer per object. Ranges are joined (shadow::joined), so only declared bytes are copied."
+    },
+    {
+      "path": "crates/larp-gpu/src/copyback/readbacks.rs",
+      "start_line": 426,
+      "end_line": 442,
+      "claim": "record: one UAV barrier, then one CopyBufferRegion per joined range from the card copy into the read-back buffer, behind what the submission's shaders wrote."
+    },
+    {
+      "path": "crates/larp-gpu/src/copyback.rs",
+      "start_line": 222,
+      "end_line": 274,
+      "claim": "copyback::behind: after the runs' layouts are applied, texture read-backs (buffers::written) and readback-object copies are recorded on one list behind the submission's last run (record_behind); the backs are deferred onto that list (defer_readback_backs, defer_texture_backs). Nothing is recorded when neither exists."
+    },
+    {
+      "path": "crates/larp-gpu/src/copyback/readbacks.rs",
+      "start_line": 489,
+      "end_line": 539,
+      "claim": "land(): for each copy of a finished submission, unless the object was released, it maps the read-back buffer over [first range start, last range end), writes each joined range to title memory through watch::our_write (so write-watch does not treat it as a title write), unmaps, then recomputes title_hash over the WHOLE object and stores it. Latency in frames is counted (LATENCY_FRAMES/LATENCY_MOST). A Tracy zone 'copies back: readback objects land' covers it."
+    },
+    {
+      "path": "crates/larp-gpu/src/copyback/readbacks.rs",
+      "start_line": 476,
+      "end_line": 485,
+      "claim": "title_hash reads the whole object from title memory into a reused thread-local scratch Vec and hashes it with blake3 (a full-object read and hash per call, without per-call allocation once the scratch is large enough)."
+    },
+    {
+      "path": "crates/larp-gpu/src/copyback/readbacks.rs",
+      "start_line": 597,
+      "end_line": 622,
+      "claim": "closing(): at every tex_unlock on a readback object (read locks included, via wcheap::unlocking), title_hash hashes the whole object and compares it with the last stored hash. Unchanged closes stop there; a difference counts CPU_WRITES and sends the whole object up (shadow::readback_written)."
+    },
+    {
+      "path": "crates/larp-gpu/src/copyback/readbacks.rs",
+      "start_line": 293,
+      "end_line": 305,
+      "claim": "released(): the object leaves OBJECTS and alive is set false under its mutex, so copies still in the air are not written to title memory when they land (land checks alive under the same lock)."
+    },
+    {
+      "path": "crates/larp-gpu/src/host.rs",
+      "start_line": 6304,
+      "end_line": 6316,
+      "claim": "read_backs(list), run after a list's submission has completed, lands texture backs (copyback::ran) and readback-object backs (readbacks::land) deferred on that list."
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 29,
+      "end_line": 42,
+      "claim": "Ray-tracing structure memory: every block the title asks for (xmem_alloc_wc_256_or_break) is a host buffer (reserved) named by its card address. A free of an arena range ends the layer's record there; a free of a block releases its buffer once in-flight submissions have run and ends every record in it. The title's ordering keeps a range from being rewritten while a list reading it may run."
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 44,
+      "end_line": 60,
+      "claim": "Prebuilt (rehydrated) structures lie in 256-byte-aligned ranges of shared buffers (Slab, Lease). A rehydrate at a mapped address builds in place when the range is large enough, else into a new range. A prebuilt structure ends when the streamed memory its address lies in is taken back; its range is free again only once no top level built while it was alive can name it. Buffer lifetime: a buffer is released only when the title frees it (block) or its last range goes (slab), and no top level built from it nor any list that used it (until reset) holds it."
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 81,
+      "end_line": 96,
+      "claim": "Blocks and the positions pool are reserved buffers mapped chunk by chunk where used (made whole where that cannot be). Spans are held by the structure record, top levels built over it (Holds), every list that builds into/copies/binds it until reset, and view-heap slots that show a top level (Shown). The title gives memory back two fills after its last request at the earliest, so an unmapping goes behind everything submitted. A remapped chunk holds anything; every taker writes before reading."
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 128,
+      "end_line": 134,
+      "claim": "POOL_CHUNK = 1 MiB for the positions pool; BLOCK_CHUNK = 64 KiB (one tile) for structure blocks, chosen because where the title's allocators place structures in a block was not read. Neither is documented as measured."
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 1095,
+      "end_line": 1133,
+      "claim": "Holds (a top level's buffers, leases and spans of the bottom levels alive at its build) keeps them from release/reuse/unmapping while the top level stands or a list that built or used it is not reset. keep_holds/keep_span add them to a list's holds once per list."
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 1159,
+      "end_line": 1190,
+      "claim": "rt::released (from the pager's take-back): every structure named in the taken-back range is removed from MAP and ended; counts C_ENDED_WITH_MEMORY and C_ENDED_UNLEASED (a non-prebuilt structure found there, expected 0). Dropping the record releases its Lease only if no Holds or list still references it."
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 1249,
+      "end_line": 1260,
+      "claim": "SLAB = 4 MiB (one heaps.rs piece, no kernel allocation), so a prebuilt structure costs its own bytes rather than a 64 KiB-aligned buffer; SLAB_OWN = 2 MiB: a larger structure gets a slab of its own size. The comment says the sizes of live prebuilt structures were not measured."
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 1294,
+      "end_line": 1373,
+      "claim": "Lease::take rounds to 256 B and does a first fit over all slabs in creation order under the SLABS mutex (oldest first), making a new SLAB (or an own slab over SLAB_OWN) when none fits; the buffer is made with SLABS held. Lease::drop gives the range back; a slab whose used bytes reach 0 is removed and its buffer passed to host::retire (released after in-flight submissions). Partially used slabs are never compacted."
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 1396,
+      "end_line": 1414,
+      "claim": "Block: a reserved buffer (Sparse, BLOCK_CHUNK chunks) mapped where structures lie, because the title sizes the arena block for all it may hold and a top level's block for its capacity; made whole where a reserved buffer cannot be made."
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 1433,
+      "end_line": 1481,
+      "claim": "structure_buffer: a buffer whose card range meets streamed memory's window is kept aside and another made, up to ASIDE_MOST = 16 retries, so card-address names and prebuilt (streamed-address) names never collide; set-aside buffers are released when the function returns."
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 1489,
+      "end_line": 1516,
+      "claim": "rt::block replaces xmem_alloc_wc_256_or_break: a reserved structure buffer inserted into BLOCKS by GPU address; when no buffer can be made, the title's own function allocates in title memory (counted) and no structure is built there."
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 1535,
+      "end_line": 1583,
+      "claim": "rt::freed: an arena range ends only the record (the title reuses the range by its own order). A block is removed from BLOCKS, every record in it ends, and (resource, sparse) goes to host::retire; a reserved block's memory goes once no span of it is left either. Unknown addresses are counted and warned (first 8)."
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 555,
+      "end_line": 574,
+      "claim": "rt's buffer() first places the buffer in a heaps.rs Kind::Card heap (Pool::RayTracing) and falls back to a committed resource; this is how slab buffers avoid kernel allocations."
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 3139,
+      "end_line": 3155,
+      "claim": "A rehydrate builds in place into the mapped structure's lease when it is a structure of the same level whose size >= the new ResultDataMaxSizeInBytes (counted C_IN_PLACE); otherwise a new Lease of ResultDataMaxSizeInBytes is taken, and the old lease goes back when the new record replaces it. Leases are sized by the prebuild maximum."
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 4775,
+      "end_line": 4789,
+      "claim": "Existing measurement (diagnostics): the report prints prebuilt ranges held and their MB, slab MB, slabs made/released per frame, and ended-with-memory / ended-unleased counts, so leased bytes can be compared with slab bytes."
+    }
+  ],
+  "findings": [
+    {
+      "title": "Many allocation/residency optimizations already exist in baseline (placed-buffer heaps, D3D12MA texture heaps with 4K placement, sparse chunking with batched tile mappings, alias-pool sharing, card budget/target/may_place, staging arenas, snapshot pooling, hash-only card twins, idle-copy skipping)",
+      "status": "observation",
+      "evidence": [2, 5, 8, 9, 10, 12, 13, 15, 16, 17, 18, 21],
+      "next_test": "None needed. Future missions must not re-propose these. Treat their constants as tuning points only, with measurement."
+    },
+    {
+      "title": "Orphaned numbered by-address copies are retained by default (LARP_MEMORY_ORPHANS off), which may hold host buffers of released title buffers",
+      "status": "hypothesis",
+      "evidence": [1, 0],
+      "next_test": "Run the same scene with LARP_MEMORY_ORPHANS unset and =1. Compare memory::held() orphan counts and bytes on the memory line, plus hostmem Copies pool bytes, over a long drive. Validate visuals for #468 (zeros read for one frame) before considering any default change."
+    },
+    {
+      "title": "Snapshot buffers for declared shader writes are sized to the whole copy, not the declared parts",
+      "status": "hypothesis",
+      "evidence": [19, 18],
+      "next_test": "In a diagnostics build, compare SNAP_STATS[10] (bytes taken) with the total capacity requested via pooled() per frame, together with process commit charge. If declared/total is small for big copies, evaluate a sparse or partial snapshot. The design must preserve the address-offset invariant used by SNAPS (at + from)."
+    },
+    {
+      "title": "Placed-buffer take() scans all heaps' free lists under one global mutex",
+      "status": "hypothesis",
+      "evidence": [7, 8],
+      "next_test": "Add Tracy zones (or count heaps and free pieces per call) around heaps::take/put_back in a profiling build. Measure lock hold time and contention against frame time across threads. Likely low impact with 128 MiB heaps; proceed only if it is measurable."
+    },
+    {
+      "title": "Buffers over 32 MiB bypass the placed heaps and stay committed",
+      "status": "hypothesis",
+      "evidence": [6, 5],
+      "next_test": "Use crate::made counts to find committed buffers over 32 MiB made and released per frame during gameplay. If any churn per frame, measure the kernel time of CreateCommittedResource. Otherwise reject."
+    },
+    {
+      "title": "Readback object uploads allocate and copy an extra full-length Vec on every upload",
+      "status": "hypothesis",
+      "evidence": [20],
+      "next_test": "Count readback-object uploads and their bytes per frame (readbacks::sent_up callers). If they are frequent or large, profile the allocation and memcpy cost. A reusable scratch buffer would preserve behavior, because the hash needs a non-WC copy."
+    },
+    {
+      "title": "Kept mip textures already have a budget-driven LRU trim (Store::trim): once-per-frame look, free-space-based target, in-flight 'going' bytes credited, optional LARP_KEPT_MIPS_MB hard cap, drop counters on the cardmem line",
+      "status": "observation",
+      "evidence": [25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 9],
+      "next_test": "None needed. Future missions must not re-propose an LRU, a budget cap or a kept-bytes counter for mip textures; these exist."
+    },
+    {
+      "title": "Store::trim's free-space measure counts holes across all D3D12MA texture heaps, so fragmentation may leave the kept cache larger than what new textures can actually use (acknowledged in source as #889; only a manual env cap mitigates it)",
+      "status": "hypothesis",
+      "evidence": [25, 27, 30, 33, 34],
+      "next_test": "Over a long fixed drive at a constrained budget (--card-budget), compare runs with LARP_KEPT_MIPS_MB unset and set to a few values. Record per line: kept textures dropped/MB, 'textures placed in a heap made past it', 'given a heap of their own', texture heap blocks/MB, kept mip bytes, and frame-time percentiles plus any visible streaming pop-in. If PAST_TARGET or new heaps grow while kept bytes stay high with no cap, the measure is too lenient. Whether trim is a cost or a win is unknown until measured."
+    },
+    {
+      "title": "Kept-texture trim constants (GOING_FRAMES=3, once-per-frame look) are unmeasured; a burst of releases can grow kept_bytes for the rest of a frame before the next look",
+      "status": "hypothesis",
+      "evidence": [27, 29, 31, 32],
+      "next_test": "In a diagnostics/profiling build, log per frame the kept_bytes peak between looks and the going bytes at each look, alongside cardmem LOOKS_OVER. Only consider changes if the peak over target is measurable and correlates with PAST_TARGET placements or OS demotion."
+    },
+    {
+      "title": "Residency tuning constants (sparse IDLE_US=2 s, one spare heap per kind, IDLE_FRAMES=8, may_place 4/5, target margin 1/16) are unmeasured trade-offs",
+      "status": "hypothesis",
+      "evidence": [14, 8, 2, 10, 9],
+      "next_test": "Benchmark on fixed hardware, scene and capture against baseline 6b5c936. Record sparse maps/unmaps counts, hostmem per-pool card bytes, cardmem LOOKS_OVER, and frame-time percentiles while varying one constant at a time."
+    },
+    {
+      "title": "Streamed geometry pieces (pieces.rs) already have chunked sparse residency (4 MiB chunks, mapped only while pieces lie on them, unmapped after sparse idle time), low first-fit placement, own buffers only for pieces over 128 MiB, deferred space reuse until in-flight submissions finish, lock-free idle skip in take(), upload memory made outside the lock with a 256 MiB waiting bound, upload buffers placed in heaps.rs Upload heaps, and submission-level batching with fed-heap and small copies",
+      "status": "observation",
+      "evidence": [36, 37, 40, 41, 42, 43, 45, 46, 50, 51, 52],
+      "next_test": "None needed. Future missions must not re-propose sparse/chunked residency, deferred release or copy batching for pieces; these exist. Tune constants only with measurement. Release timing (a list recorded before a release may read reused space) is intentional emulation of console behavior; do not change it without a visual-correctness plan."
+    },
+    {
+      "title": "The fed graphics heap (heapfeed.rs) is already a single card-resident copy with no readback, no compare and no guards. It is fed only from title write announcements through reused staging.rs arenas; card-only ranges are excluded; driver allocation happens outside the feed lock; and its copies are batched with other copy classes per submission",
+      "status": "observation",
+      "evidence": [53, 54, 56, 57, 58, 60, 51],
+      "next_test": "None needed. Future missions must not propose replacing write-watch/compare with an announcement feed for the graphics heap; it exists."
+    },
+    {
+      "title": "Each buffer object over bytes of a live piece gets its own piece and its own upload, so overlapping objects (vertex buffers plus meshlet-descriptor views, map-data instance lists) duplicate card memory and upload bandwidth",
+      "status": "hypothesis",
+      "evidence": [38, 44, 49],
+      "next_test": "In a diagnostics build over a fixed drive, read the pieces line: 'buffer objects made over bytes a live piece has' per frame and MB of such bytes, against live piece MB and copies sent up MB. Only if the duplicated MB is a significant share should sharing be designed. Any sharing must keep program writes through one object invisible through another (alias_source case) and handle object lifetime ambiguity, so it is not a trivial change."
+    },
+    {
+      "title": "Pieces' CHUNK = 4 MiB may hold more card memory than finer chunks would, but finer chunks mean more tile-mapping operations that the copy queue waits for. The diagnostics report already prints the 64 KiB/256 KiB/1 MiB/4 MiB step totals",
+      "status": "hypothesis",
+      "evidence": [39, 49, 14, 50],
+      "next_test": "In a diagnostics build, compare 'live pieces lie on N MB in steps of 64 KiB ... 4 MiB' with 'MB with memory in chunks mapped', chunks mapped/unmapped per frame and copy-queue waits for mappings. If the 4 MiB total greatly exceeds the 1 MiB one at steady state, benchmark CHUNK = 1 MiB against baseline for card bytes, maps per frame and frame-time percentiles. Otherwise reject."
+    },
+    {
+      "title": "Large 256 MiB piece buffers are never released once made. On sparse-capable hosts only the reservation (plus idle chunks for up to the sparse idle time) remains, but on hosts below the tiled-resources tier each large buffer is committed whole and keeps 256 MiB of card memory for the rest of the run, even after its pieces are gone",
+      "status": "hypothesis",
+      "evidence": [40, 36, 41],
+      "next_test": "On a host or adapter without the required tiled tier (sparse line 'large buffers made whole instead' > 0), log large buffers alive and live piece MB over a long drive with heavy streaming turnover. If large buffers stay at the high-water mark while live pieces fall far below it, evaluate releasing an empty committed large buffer after its rests settle. On sparse hosts expect no meaningful gain."
+    },
+    {
+      "title": "Pieces' 32 MiB upload buffers are not pooled: each time the current one fills, a new one is made (placed resource plus Map in heaps.rs), unlike the reused staging.rs arenas the fed heap uses",
+      "status": "hypothesis",
+      "evidence": [43, 52, 17, 54],
+      "next_test": "During a heavy streaming drive, count pieces upload buffers made per second (host MADE counters or a Tracy zone around make_upload / heaps::buffer for Kind::Upload) and their creation time. Only if creations are frequent and measurable in frame time should switching pieces to a staging::Staging arena (with its finished-submission reuse) be evaluated."
+    },
+    {
+      "title": "Streaming makings can block the making thread for up to 1 s when more than 256 MiB of piece uploads wait for a submission",
+      "status": "hypothesis",
+      "evidence": [45, 39, 49],
+      "next_test": "In a diagnostics build over load or fast-travel and fast driving, read 'waits for upload memory' and 'gave up after 1 s' per frame on the pieces line, alongside the time making threads spend there (MADE_US). Non-zero timeouts would point to a submission cadence or MOST tuning study, which should be benchmarked against baseline."
+    },
+    {
+      "title": "The fed heap copies title bytes into upload memory while holding one global feed lock, and queues one copy per announcement without merging overlapping or adjacent ranges. Existing counters (HELD_US, per-event MB) and the LARP_CARD_TIMES lie line already measure both effects",
+      "status": "hypothesis",
+      "evidence": [56, 58, 55, 59],
+      "next_test": "Over a fixed capture, enable LARP_CARD_TIMES and debug logging. Read the 'feed's lock held by announcements' microseconds per frame, per-event MB, and the lie line counts (copies that begin before the furthest reach, meaning duplicated bytes, and those adjacent in upload memory too, meaning mergeable). Propose merging or deduplicating only if overlap bytes or copy counts are material and the lock time correlates with frame-time stalls. Any merge must keep the 'later copy holds later bytes' ordering."
+    },
+    {
+      "title": "Pieces' measurement counters exist only in diagnostics builds, while heapfeed counters are always counted, so release-build measurements of pieces need a diagnostics build or new instrumentation",
+      "status": "observation",
+      "evidence": [48, 55],
+      "next_test": "Plan pieces measurements on diagnostics builds and state the build flavor in any result. Diagnostics overhead may skew frame timing, so use release builds with sparse/hostmem counters for timing comparisons."
+    },
+    {
+      "title": "GPU-owned ('taken') write-combined-heap buffers already skip refresh, snapshot, compare and writeback. Ownership rule: taken at registration inside gbuf_create_resource (UAV or copy-destination bind, cpu_kind <= 1, wholly in the WC heap, not a readback ring, not a non-taken ring member, no overlapping take); whole-buffer uploads at creation with initial data and at each write-lock close, staged through reused staging arenas ahead of the next submission; untaken and copy retired (kept alive by holding lists) at gbuf_release_parts or a failed creation",
+      "status": "observation",
+      "evidence": [61, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72],
+      "next_test": "None needed. Future missions must not propose making these buffers card-only or skipping their refresh/compare; it exists. Any change to the take rule (e.g. admitting more rings) needs the diagnostics check (wcheap check: title-byte hashes per frame) to show no un-announced CPU writes, plus visual validation."
+    },
+    {
+      "title": "Readback objects are already copied back behind their writers: only the declared-written ranges, joined per object, are copied after the submission's last run into a per-object read-back buffer (up to 4 reused), landed into title memory after completion as the layer's own write (watch::our_write), with no fence wait on read; released objects skip landing; CPU writes are detected by hash at lock close and sent up whole",
+      "status": "observation",
+      "evidence": [73, 62, 74, 75, 76, 77, 78, 81, 82, 80],
+      "next_test": "None needed. Future missions must not propose replacing readback-ring refresh/compare with copy-behind or fence-free reads; these exist. Read latency (READ_IN_AIR by age, LATENCY_MOST) is intentional emulation and must not be shortened at the cost of stalls without a correctness plan."
+    },
+    {
+      "title": "Each readback landing re-reads and blake3-hashes the whole object from title memory (title_hash) even when only small ranges landed, and every lock close on a readback object (read locks included) hashes the whole object again; the upload path additionally allocates a full-length Vec (see the readback upload finding)",
+      "status": "hypothesis",
+      "evidence": [78, 79, 80, 20],
+      "next_test": "In a profiling build, read the existing Tracy zone 'copies back: readback objects land' and add one around readbacks::closing; with the readback counters compute per frame LANDED, LANDED_BYTES, CLOSES and MADE_BYTES (object sizes). Only if hashing time is material (large objects, many closes) evaluate hashing only landed ranges or caching per-range hashes; the close-time compare must still detect CPU writes anywhere in the object (vfx triangle collection), so any change must keep a whole-object guarantee."
+    },
+    {
+      "title": "Readback objects keep at most 4 read-back buffers each; when more than 4 submissions writing the same object are in flight, each extra copy makes a new read-back buffer that is not kept",
+      "status": "hypothesis",
+      "evidence": [74],
+      "next_test": "Over a fixed capture compare the readback counters BUFFERS/BUFFER_BYTES against MADE (objects) over time. If BUFFERS keeps growing after warm-up (more than 4 per object), measure the creation cost and consider a larger MOST; otherwise reject."
+    },
+    {
+      "title": "Ray-tracing structure memory lifetimes already follow distinct rules: title blocks are reserved buffers (64 KiB chunks) released at the title's free behind in-flight submissions, with chunk spans held by records, top levels (Holds), lists until reset and heap slots; prebuilt structures live in 256 B leases of 4 MiB slabs placed in heaps.rs Card heaps, end with the pager's take-back, and their lease returns only when no top level built while they were alive (and no list using it) remains; an emptied slab is retired after in-flight submissions; buffers meeting the streamed window are set aside",
+      "status": "observation",
+      "evidence": [83, 84, 85, 87, 88, 90, 91, 92, 93, 94, 95, 96],
+      "next_test": "None needed. Future missions must not propose sub-allocating prebuilt structures, sparse structure blocks or deferred release for them; these exist. Do not shorten Holds or span lifetimes: they protect top levels that may name bottom levels, and the tile-mapping invariant that a chunk is mapped before the first build into it."
+    },
+    {
+      "title": "Prebuilt-structure slabs may hold notably more card memory than the live leases: leases are sized at ResultDataMaxSizeInBytes, slabs are first-fit and never compacted, an emptied slab is the only one released, and Holds of top levels built while a structure was alive delay each lease's return",
+      "status": "hypothesis",
+      "evidence": [89, 90, 96, 87, 97],
+      "next_test": "In a diagnostics build over a long streaming drive, read the rt report line: ranges held MB vs slab MB, slabs made/released per frame, and C_IN_PLACE. If slab MB stays far above leased MB at steady state, quantify against hostmem RayTracing card bytes before considering a different slab size or placement; whether compaction copies of prebuilt structures reduce lease sizes was not traced."
+    },
+    {
+      "title": "Structure-block BLOCK_CHUNK = 64 KiB and positions-pool POOL_CHUNK = 1 MiB are unmeasured tile-granularity trade-offs (memory held vs. number of tile-mapping operations the queues wait for)",
+      "status": "hypothesis",
+      "evidence": [86, 85, 14],
+      "next_test": "Use sparse per-class counts for Class::Structures (chunks mapped, maps/unmaps per frame, queue waits for mappings, as the pieces report prints them for Geometry; whether a Structures line is printed was not checked, else add a Tracy zone/counter) in a diagnostics build. Change one chunk size at a time only if mappings per frame or memory held is material, and benchmark against baseline 6b5c936."
+    }
+  ],
+  "decisions": [],
+  "tests": [
+    {
+      "command": "python tools/optimization/rag.py memory --module larp-gpu",
+      "result": "PASS",
+      "details": "Returned approved_count 0 and no results: there is no prior reviewed memory for larp-gpu."
+    },
+    {
+      "command": "git log --oneline HEAD..upstream/main",
+      "result": "PASS",
+      "details": "Empty output: upstream/main has no commits beyond HEAD."
+    },
+    {
+      "command": "git diff --stat 6b5c936 HEAD -- crates apps",
+      "result": "PASS",
+      "details": "Empty output: application sources are identical to baseline. Re-run during the second revision together with `git rev-parse HEAD upstream/main` (9c8fee3b6a4a5e7fe79d5944ec5adaf5ab269566 / 6b5c936a56d376f6b3d24225be9cd855eae73b5a) and `git log --oneline HEAD..upstream/main` (empty): pieces.rs and heapfeed.rs are identical to the baseline as well, so there are no upstream memory fixes to duplicate."
+    },
+    {
+      "command": "python tools/optimization/rag.py search \"GPU heap allocation placed resources memory pool\" --path crates/larp-gpu/ --budget 6000 --top 6",
+      "result": "PASS",
+      "details": "Ran, but the output was condensed by the session's output hook. All claims rely on direct exact-source reads instead."
+    },
+    {
+      "command": "git diff --stat 6b5c936 HEAD -- crates/larp-gpu/src/wcheap.rs crates/larp-gpu/src/rt.rs crates/larp-gpu/src/copyback crates/larp-gpu/src/shadow.rs crates/larp-gpu/src/host.rs",
+      "result": "PASS",
+      "details": "Empty output (third revision): the files newly reviewed for wcheap/readback/rt lifetimes are identical to baseline; with upstream/main equal to baseline there is no upstream fix to duplicate."
+    },
+    {
+      "command": "not run for static analysis",
+      "result": "NOT_RUN",
+      "details": "Analysis-only mission: no build, unit tests or benchmarks were run, and no FPS or VRAM figures were measured. The numbers quoted in evidence come from source comments, not from this mission."
+    }
+  ],
+  "limitations": [
+    "Coverage is partial. Read in detail: memory.rs, heaps.rs (take/put_back), cardmem.rs (figures/policies), sparse.rs (header, update), and selected parts of shadow.rs (snapshot, upload, pooling). Only module headers were read for hostmem.rs, poolheap.rs, texheap.rs, staging.rs, copyback.rs, watch.rs and pager.rs. mips.rs was read for the module 'The limit' section and the kept-store code (Stored/Store, enter, release, trim, drop_oldest, kept_cap, submission) plus its callers host.rs mips_send, texheap::bytes, the cardmem and hostmem lines; the rest of mips.rs (detiling, change handling, kept_check) was not reviewed, and larp_d3d12ma_bytes semantics were taken from the Rust doc comment, not the C++ shim. pieces.rs was read in full for its module comment, constants, State (settle, free_slots, new_buffer, room, release, cut), upload, make, ended, go_up, wait_for_room, take, filled, released, the counter gating and the diagnostics report. Its read/write redirection paths (answer, system, readable, gpu_written, alias_source, header) were read only by signature. heapfeed.rs was read for its module comment, Feed/locking, counts, take/queue, fill, holds/FED, written, cards_own, line, lie, take_for_send and send. The diagnostics check/Follow machinery (lines ~608-1475) was not reviewed, and apps/larp heap_events.rs announcement sites were located by git grep only. The callers Host::pieces_send, small_and_heap_send and upload_buffer were read. Third revision: wcheap.rs was read for its module comment, registering (taking rules), create_ended, unlocking, created and released; its finals refresh, registry, holders and diagnostics checks were not reviewed. shadow.rs insert, let_go_object, object_written, taken_written, readback_written, let_go_taken, owned_upload(_held) and owned_sends were read, plus host.rs small_send (first part) and read_backs. copyback/readbacks.rs was read for its header, Readback/buffer, created, released, copies, record, recorded, title_hash, land, sent_up, locked and closing; its diagnostics check/verify and tests were not reviewed, nor copyback/buffers.rs (texture read-backs). rt.rs was read for its module comment, constants, buffer(), Structure, Holds/keep_*, released, the Slab/Lease code, Block/structure_buffer/block/freed/range_at and the rehydrate placement; placed/span-taking, the positions pool (Range), compaction and Shown slots were not traced in detail. Still not reviewed: d3d12ma/shim.cpp, descriptor heaps, bufobj rings (the bufobj class itself), and most of host.rs and shadow.rs.",
+    "Evidence indices of the three kept-mip findings were corrected in this revision; they previously pointed three entries too low (watch/copyback/pager instead of the mips entries).",
+    "The pieces/heapfeed findings are static. Whether duplicate pieces, CHUNK granularity, never-released large buffers, upload-buffer churn, upload waits or fed-heap lock time matter at all is unmeasured; each may be negligible.",
+    "Several numbers cited (31 GB/frame, 1.4 GB, 387 MiB, 0.31 ms) are historical measurements stated in source comments and were not reproduced.",
+    "The lock contention and allocation costs are unmeasured. The heaps.rs scan and readback Vec findings may well have negligible impact.",
+    "Correctness invariants (acceleration-structure tile rules, alias-pool barrier reliance, by-address stale-read shortcut) were taken from comments plus local code. They were not dynamically verified."
+  ]
+}

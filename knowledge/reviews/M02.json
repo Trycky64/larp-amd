@@ -1,0 +1,984 @@
+{
+  "mission_id": "M02",
+  "module": "larp-gpu",
+  "kind": "analysis",
+  "task": "Analyze GPU memory allocation, resource lifetimes, sparse resources, heap/pool management and host copies. Identify existing optimizations and candidate measurements; do not propose duplicate upstream fixes.",
+  "head_before": "9c8fee3b6a4a5e7fe79d5944ec5adaf5ab269566",
+  "upstream_head": "6b5c936a56d376f6b3d24225be9cd855eae73b5a",
+  "source_fingerprint": "8f93623f45692fa87b51da7d11edacc951136ffce0f1fd62124db579a9c416ef",
+  "evidence": [
+    {
+      "path": "crates/larp-gpu/src/memory.rs",
+      "start_line": 32,
+      "end_line": 38,
+      "claim": "Numbered by-address copies are kept until idle for IDLE_FRAMES, at most COPIES (1023, up to ~4 GiB of 4 MiB windows). Every list of a by-address shader refreshes the recently named copies and declares them written, with a CPU byte compare afterwards. The authors note that a shader-written dirty-page mask would bound both costs (not implemented).",
+      "file_sha256": "7a2685492549ac486c3d95da5b21daea4fa961eca03f5cd7f5153b8101577e78",
+      "range_sha256": "684e935bca78b8d411d923b70b9f33b981e0da89772bddcadf60bdb38430064b"
+    },
+    {
+      "path": "crates/larp-gpu/src/memory.rs",
+      "start_line": 139,
+      "end_line": 163,
+      "claim": "Releasing orphaned numbered copies (the table holds the only Arc and the copy has been idle for 8 frames) is off unless LARP_MEMORY_ORPHANS=1, because its visual correctness has not been checked (#468). By default such copies and their host buffers stay until their number is reclaimed.",
+      "file_sha256": "7a2685492549ac486c3d95da5b21daea4fa961eca03f5cd7f5153b8101577e78",
+      "range_sha256": "2243a82b2fdabf3a7193f149c9779dbe362f5acfeacada4d0edfa56711644704"
+    },
+    {
+      "path": "crates/larp-gpu/src/memory.rs",
+      "start_line": 748,
+      "end_line": 806,
+      "claim": "Existing optimization: each copy is refreshed or declared once per list, keyed by hand-out, and copies idle for IDLE_FRAMES are skipped. The comment records that previously every numbered copy was refreshed per list (over 4 GB a list, most of the 31 GB a frame asked of refreshes). The shortcut lets a pointer-chased read of an idle copy see stale bytes.",
+      "file_sha256": "7a2685492549ac486c3d95da5b21daea4fa961eca03f5cd7f5153b8101577e78",
+      "range_sha256": "3f8fb28294b9f7ce4af0493585eacf605b2ccc1fec3d126f087d177730a5a62a"
+    },
+    {
+      "path": "crates/larp-gpu/src/memory.rs",
+      "start_line": 236,
+      "end_line": 268,
+      "claim": "The directory is put in card-mapped (write-combined) memory where available, to avoid bus trips on dependent reads. The 16 KiB faults buffer stays in PC memory because the CPU reads it once a frame.",
+      "file_sha256": "7a2685492549ac486c3d95da5b21daea4fa961eca03f5cd7f5153b8101577e78",
+      "range_sha256": "b49fc155cbd99d7e00af70b0bbc28f3e1f4b2bb23a4d9970a93b3b6a0c5c8434"
+    },
+    {
+      "path": "crates/larp-gpu/src/hostmem.rs",
+      "start_line": 1,
+      "end_line": 44,
+      "claim": "Per-pool memory accounting, by place (card or PC), exists in every build. It costs atomic adds and is read lock-free by the perf panel and a periodic log line. This is the measurement tool for VRAM hypotheses.",
+      "file_sha256": "d075d0924a5bce3788f6b3ef85d5e1fd8c6625b105cba20802a7d0c9aa23bf4a",
+      "range_sha256": "4283a41bca6c4f1222d3dc772a2c843030f2c3507762f8f631886a02d9546083"
+    },
+    {
+      "path": "crates/larp-gpu/src/heaps.rs",
+      "start_line": 1,
+      "end_line": 48,
+      "claim": "Per-frame buffers are placed into persistent heaps instead of being committed (which caused kernel paging work). Only buffers whose taker writes every byte before reading are placed; host copies of title memory stay committed (zeroed). Heaps are released when empty, except one spare per kind. The heap driver call runs without the lock held.",
+      "file_sha256": "181a23fffdafa4859ee0403da8c43e027515485867b28de6b4af6157d269672e",
+      "range_sha256": "69f5615880dc13cd6a546a38a03ea81c406df1fc9e2a6155975fb34d8b2f402a"
+    },
+    {
+      "path": "crates/larp-gpu/src/heaps.rs",
+      "start_line": 59,
+      "end_line": 64,
+      "claim": "Heap size is 128 MiB. Buffers larger than MOST = 32 MiB are not placed and stay committed.",
+      "file_sha256": "181a23fffdafa4859ee0403da8c43e027515485867b28de6b4af6157d269672e",
+      "range_sha256": "b00e99fdc997f8ed3c8ab94f887a199e663808314f5a953dad393bb4b5c1b064"
+    },
+    {
+      "path": "crates/larp-gpu/src/heaps.rs",
+      "start_line": 140,
+      "end_line": 168,
+      "claim": "take() runs under the global POOLS mutex. For every heap of the kind it does a linear first-fit scan of that heap's free BTreeMap, then picks the heap with the least free bytes. Cost is O(heaps x free pieces) per placement.",
+      "file_sha256": "181a23fffdafa4859ee0403da8c43e027515485867b28de6b4af6157d269672e",
+      "range_sha256": "0f7ec8b19e46c5075129834fc8c537303a56593f51187b1830763cea9ea184f0"
+    },
+    {
+      "path": "crates/larp-gpu/src/heaps.rs",
+      "start_line": 226,
+      "end_line": 261,
+      "claim": "put_back coalesces adjacent free pieces and releases an emptied heap only if another empty heap of the kind exists. The release happens outside the lock.",
+      "file_sha256": "181a23fffdafa4859ee0403da8c43e027515485867b28de6b4af6157d269672e",
+      "range_sha256": "f8056c983a94576771c5bd9e6bdcbea456e1f4fb782865baafc9e3d205706289"
+    },
+    {
+      "path": "crates/larp-gpu/src/cardmem.rs",
+      "start_line": 116,
+      "end_line": 136,
+      "claim": "Card target = budget - max(budget/16, 256 MiB). Streamed-texture heap reserve = budget/16, clamped to 256 MiB..1 GiB.",
+      "file_sha256": "d91f85930acf9beddb37200f7ee1c2ae30bcfe44b5f3b2bd22077500efb3e3a0",
+      "range_sha256": "0664edaf7b09c6b6efaa610b246d03db0f533a958157065bf04905e90a58123c"
+    },
+    {
+      "path": "crates/larp-gpu/src/cardmem.rs",
+      "start_line": 227,
+      "end_line": 252,
+      "claim": "may_grow bounds streamed-texture heap growth by the target. may_place allows a title-memory copy in card memory only while use plus bytes placed since the frame's look stays under 4/5 of the budget; the reservation uses an atomic fetch_update.",
+      "file_sha256": "d91f85930acf9beddb37200f7ee1c2ae30bcfe44b5f3b2bd22077500efb3e3a0",
+      "range_sha256": "a7419dda975a007e2d5b95f19a6abfb9b2f4979416c3ee9068864775d2eddbdd"
+    },
+    {
+      "path": "crates/larp-gpu/src/cardmem.rs",
+      "start_line": 254,
+      "end_line": 279,
+      "claim": "Alias-pool sharing is enabled when the first observed budget is under 10 GiB, or by LARP_ALIAS_SHARE. Above that, each alias-pool resource keeps its own host copy (the comment cites 9.4-9.7 GB held on the card without sharing on a Series S-like budget).",
+      "file_sha256": "d91f85930acf9beddb37200f7ee1c2ae30bcfe44b5f3b2bd22077500efb3e3a0",
+      "range_sha256": "bbbc8ab386a48fdaa3afb1988f166ce1f5e98c87b1d4a5abc07551d37ed62ba3"
+    },
+    {
+      "path": "crates/larp-gpu/src/poolheap.rs",
+      "start_line": 1,
+      "end_line": 49,
+      "claim": "Alias-pool packing places members into a shared heap and overlaps them only where the title shares physical pages. Its correctness relies on the title's undefined-layout barriers. The comment records 1,072 -> 387 MiB (530 resources) and 1,645 -> 476 MiB (644). Members created after the layout get their own memory.",
+      "file_sha256": "077a7aa23b422151bf78531d5a0c9ee48d644ab637131b14f1dbcfddd32cbad9",
+      "range_sha256": "bbb3860637a45c2410b170828b3282524a5d418caf3da0252624b9f7192b50bf"
+    },
+    {
+      "path": "crates/larp-gpu/src/sparse.rs",
+      "start_line": 1,
+      "end_line": 36,
+      "claim": "Ray-tracing structure memory, the positions pool and geometry piece buffers are reserved buffers. Chunk memory comes from heaps.rs Tiles pieces and is mapped only while spans use it; a chunk still taken but not yet mapped gives its piece back at once when its last user goes. There are ordering rules for acceleration-structure tile invariants.",
+      "file_sha256": "2f6ff0426655f81a21cd2de72fe72834b6ea976f641310ad6d5e88f7e1c03f8b",
+      "range_sha256": "c03fe52c8a18dba9ce6dbf411459d30b610992d87983e19c7bc11dbfb930dd66"
+    },
+    {
+      "path": "crates/larp-gpu/src/sparse.rs",
+      "start_line": 79,
+      "end_line": 80,
+      "claim": "IDLE_US = 2,000,000: a mapped chunk with no user is unmapped only after 2 s, trading resident memory for fewer UpdateTileMappings calls (an unmeasured tuning constant).",
+      "file_sha256": "2f6ff0426655f81a21cd2de72fe72834b6ea976f641310ad6d5e88f7e1c03f8b",
+      "range_sha256": "f11ef696d593ec575ada2731da2cad9d726acbbd6a6889bf4b025f67bec33906"
+    },
+    {
+      "path": "crates/larp-gpu/src/sparse.rs",
+      "start_line": 557,
+      "end_line": 590,
+      "claim": "Existing optimization: tile mapping operations are sorted and grouped so that one UpdateTileMappings call is issued per (resource, heap) group.",
+      "file_sha256": "2f6ff0426655f81a21cd2de72fe72834b6ea976f641310ad6d5e88f7e1c03f8b",
+      "range_sha256": "9cfebe03e79399eb796d6d30728a8b94a62aa01efb3f6022ba7dab8ee057ca76"
+    },
+    {
+      "path": "crates/larp-gpu/src/texheap.rs",
+      "start_line": 1,
+      "end_line": 38,
+      "claim": "Placed title textures use D3D12MA heaps instead of committed resources. The comment cites 171,774 placements at 0.31 ms each, 72% of long-frame time. Textures of 128 KiB or less get 4 KiB placement in separate heaps where allowed. Heap growth is gated by cardmem::may_grow.",
+      "file_sha256": "f70619e04ae3620a6f993fc891298754b8d4281233211f05a163ce73838a0ff1",
+      "range_sha256": "a459ce5df53a49fcce989506e21734a362bfb062d30b13ad6ba9ded50c69a699"
+    },
+    {
+      "path": "crates/larp-gpu/src/staging.rs",
+      "start_line": 1,
+      "end_line": 34,
+      "claim": "Upload staging uses per-user 16 MiB arenas, reused once their last submission has finished. Uploads over 4 MiB get their own buffer. Memory is never created under the user's lock.",
+      "file_sha256": "ed3aec5283935e3dc344a7300dfae1409d736d064c98bfdf38340fa41eb1abf1",
+      "range_sha256": "d87be542459ccb719e666555773769be078a76092f50ac8a7e5d433b58386f58"
+    },
+    {
+      "path": "crates/larp-gpu/src/shadow.rs",
+      "start_line": 720,
+      "end_line": 752,
+      "claim": "Existing optimization: snapshot Vec<u8> buffers are pooled for reuse, with a capacity fit of [n, 4n] (minimum 1 MiB) and a cap of 8 buffers and 512 MiB kept. The comment records 1.4 GB reserved before size-aware reuse.",
+      "file_sha256": "cb7286068e1b19ae74aac9ecd4b945a25cfbaa3caf5c383ec4c2eb21dcc413f4",
+      "range_sha256": "8ab9054fb0373aa2660bfe530a5717c58c601f86637177bca435a9c07d9f6dbe"
+    },
+    {
+      "path": "crates/larp-gpu/src/shadow.rs",
+      "start_line": 2341,
+      "end_line": 2367,
+      "claim": "When shader writes are declared, the snapshot buffer is taken at the whole copy length (pooled(total), total = self.len), even when the declared parts are a small range. Only those parts are snapshotted later.",
+      "file_sha256": "cb7286068e1b19ae74aac9ecd4b945a25cfbaa3caf5c383ec4c2eb21dcc413f4",
+      "range_sha256": "282b0cf913758bfda735630763e77adc026b53ea6f0c4af5cf371b93eb4e06e6"
+    },
+    {
+      "path": "crates/larp-gpu/src/shadow.rs",
+      "start_line": 3919,
+      "end_line": 3932,
+      "claim": "In every build, an upload of a readback object allocates a new zeroed Vec<u8> of the object's length, reads title memory into it, copies it into the upload memory and passes it to readbacks::sent_up. That is one heap allocation and one extra copy per such upload. Non-readback buffer objects in release builds read title memory directly into the upload memory (lines 3911-3917).",
+      "file_sha256": "cb7286068e1b19ae74aac9ecd4b945a25cfbaa3caf5c383ec4c2eb21dcc413f4",
+      "range_sha256": "491ad3555becb989c458634305e63610e248ea564ff76e3a760f045af0cc28bc"
+    },
+    {
+      "path": "crates/larp-gpu/src/host.rs",
+      "start_line": 7856,
+      "end_line": 7860,
+      "claim": "Existing optimization: the 'before' resource of a copy in card memory is a buffer of piece hashes (card_hash_bytes(size)), not a full-size twin.",
+      "file_sha256": "9e7733dddc9be0f1ed7399a7e154db537efa4156ee12e22d7ff3c344a3c6bad4",
+      "range_sha256": "196746a66ae61e1a85c395fb3c9404950f01530e6d540c3b4f24cd92097032e5"
+    },
+    {
+      "path": "crates/larp-gpu/src/watch.rs",
+      "start_line": 1,
+      "end_line": 28,
+      "claim": "Host-copy refreshes track title writes per 64 KiB unit, using kernel write-watch, or read-only guards on physical-page views. The comment says finer units cost more in checks than they saved.",
+      "file_sha256": "0beb8b7c95ee9f40e725b9e31b8e66642284d7522cec5c56d04f7bed02f269b5",
+      "range_sha256": "ff5f128e982c62d97939924088d1100d6e64f4460bef7f3fc8c07923e9c75947"
+    },
+    {
+      "path": "crates/larp-gpu/src/copyback.rs",
+      "start_line": 18,
+      "end_line": 23,
+      "claim": "Title readback reads never wait on a copy fence; this avoids stalling the recording thread.",
+      "file_sha256": "d4a60a542d6ec9f88f50e429ade03ccdc685aa163eb42b263eded614a7c8f3f3",
+      "range_sha256": "95ab0b923b0c66b6632267b2f2b34a1268f8c348c9ad925eb4cb68ed9dcbe79a"
+    },
+    {
+      "path": "crates/larp-gpu/src/pager.rs",
+      "start_line": 1,
+      "end_line": 27,
+      "claim": "The title's streaming pager is replaced by an arena of ordinary title memory that is committed and decommitted at hand-out and release, with no page-mapping calls.",
+      "file_sha256": "e7b6e47b2242ed9409130deca4ad097d8ebd0ca936c172bf0ddf52733cdfd04d",
+      "range_sha256": "f062848a0bacbc3559f5e255c4cd9cb07ff40677ced7879a83408092a5ad6548"
+    },
+    {
+      "path": "crates/larp-gpu/src/mips.rs",
+      "start_line": 153,
+      "end_line": 174,
+      "claim": "Module policy 'The limit': kept mip textures are a cache inside the card budget. Nothing is dropped far under the target; near it, kept textures are dropped least recently kept first until texture-heap free space >= use + reserve - target. Free space is used instead of the system's use figure because dropped pieces return to still-live heaps; the comment records an earlier run where 3.4 GB of kept textures were emptied in 6 s with use unchanged. Nothing a user holds is dropped.",
+      "file_sha256": "83f71e0d97a88b7e08eb020052ac374b23f8db88842bae4695553ed1128d8e34",
+      "range_sha256": "52a63618c0c94dc295ed4439f28df0a3ebd5a065e6a181d87b2346da1c7b95f6"
+    },
+    {
+      "path": "crates/larp-gpu/src/mips.rs",
+      "start_line": 1656,
+      "end_line": 1675,
+      "claim": "Store::release: when the last user lets a host-made texture go, it enters the kept LRU (BTreeMap keyed by a tick), kept_bytes grows by its bytes, and trim() is called. Textures without host bytes leave the store at once.",
+      "file_sha256": "83f71e0d97a88b7e08eb020052ac374b23f8db88842bae4695553ed1128d8e34",
+      "range_sha256": "f6b7356e524ce260f80282a5c452d5d67b8472376cc461c42f0d34fdfea0c2d0"
+    },
+    {
+      "path": "crates/larp-gpu/src/mips.rs",
+      "start_line": 1677,
+      "end_line": 1720,
+      "claim": "Store::trim: returns early if nothing is kept or it already looked this frame (once per frame). With no budget figures, everything kept is dropped. It expires 'going' bytes whose submissions finished or that are GOING_FRAMES old, applies the optional LARP_KEPT_MIPS_MB cap first, then computes asked = (used + reserve) - target; if positive, it reads texheap::bytes() and drops oldest until (heaps - taken) + going >= asked.",
+      "file_sha256": "83f71e0d97a88b7e08eb020052ac374b23f8db88842bae4695553ed1128d8e34",
+      "range_sha256": "3f2f36a58ca59f1b66120a77e1a76f154eb591c38e24c370746d2b94a8c1df0e"
+    },
+    {
+      "path": "crates/larp-gpu/src/mips.rs",
+      "start_line": 1722,
+      "end_line": 1734,
+      "claim": "drop_oldest pops the LRU head, removes it from by_name, records its bytes as going (with started submission and frame), and counts DROPPED/DROPPED_BYTES plus cardmem KEPT_DROPPED/KEPT_DROPPED_BYTES.",
+      "file_sha256": "83f71e0d97a88b7e08eb020052ac374b23f8db88842bae4695553ed1128d8e34",
+      "range_sha256": "3e27991340ff0bdca9943d699e9053771fe75b845a7175bc4f54af648253db2f"
+    },
+    {
+      "path": "crates/larp-gpu/src/mips.rs",
+      "start_line": 1569,
+      "end_line": 1573,
+      "claim": "GOING_FRAMES = 3: dropped bytes count as heap free space for 3 frames (two frames of slot linger plus submissions running at the drop), an unmeasured constant.",
+      "file_sha256": "83f71e0d97a88b7e08eb020052ac374b23f8db88842bae4695553ed1128d8e34",
+      "range_sha256": "42f672b24b2379402a3ff68dff0d1a6f540a5c56be1c5a526a3590b4885e846a"
+    },
+    {
+      "path": "crates/larp-gpu/src/mips.rs",
+      "start_line": 1737,
+      "end_line": 1753,
+      "claim": "LARP_KEPT_MIPS_MB sets a hard cap on kept bytes (read once, clamped to 1 TiB). Unset means no cap. The trim comment (lines 1699-1701) says it exists because heap free space counts holes in every pool that a texture of another size may not fit (#889).",
+      "file_sha256": "83f71e0d97a88b7e08eb020052ac374b23f8db88842bae4695553ed1128d8e34",
+      "range_sha256": "bd3659522c64108491a81ab4cb6017b5112bd4c132fefb1b0b8429190face087"
+    },
+    {
+      "path": "crates/larp-gpu/src/mips.rs",
+      "start_line": 1771,
+      "end_line": 1781,
+      "claim": "kept_bytes() exposes the kept total under the handles' lock; submission() calls Store::trim under that lock.",
+      "file_sha256": "83f71e0d97a88b7e08eb020052ac374b23f8db88842bae4695553ed1128d8e34",
+      "range_sha256": "c88d377e7cfdb012ffdf3c46adf8cd32fe8ba9e537088a135504b68cad98f607"
+    },
+    {
+      "path": "crates/larp-gpu/src/host.rs",
+      "start_line": 7365,
+      "end_line": 7369,
+      "claim": "Host::mips_send calls crate::mips::submission() at the start of every submission, so trim is attempted per submission and per release but runs its body at most once per frame.",
+      "file_sha256": "9e7733dddc9be0f1ed7399a7e154db537efa4156ee12e22d7ff3c344a3c6bad4",
+      "range_sha256": "0c8a7f4eda5f44388b30eb2e3dec98aa054e9e5f7b72e5108b66cc7eada57882"
+    },
+    {
+      "path": "crates/larp-gpu/src/texheap.rs",
+      "start_line": 165,
+      "end_line": 177,
+      "claim": "texheap::bytes() returns D3D12MA's heap bytes and taken bytes. A freed piece is heap free space; the heap returns to the system only when empty, so dropping kept textures usually lowers 'taken' and not card use.",
+      "file_sha256": "f70619e04ae3620a6f993fc891298754b8d4281233211f05a163ce73838a0ff1",
+      "range_sha256": "554c115c20ed12ce1ec9d976a6870d678db0187ba7a570e67090187586bab33f"
+    },
+    {
+      "path": "crates/larp-gpu/src/cardmem.rs",
+      "start_line": 309,
+      "end_line": 356,
+      "claim": "The cardmem log line reports target, budget, over/under, per-class card bytes (kept textures moved into the Cache class), texture heap blocks, and since-last-line counts: looks over target, kept textures dropped and their MB, placements past target, own-heap textures, and 4 KiB placements. These are the existing measurement points for trim.",
+      "file_sha256": "d91f85930acf9beddb37200f7ee1c2ae30bcfe44b5f3b2bd22077500efb3e3a0",
+      "range_sha256": "1714b5d3b244d6c9701e0e5838e7a63b9e45277952ef77e59ac53ef6e2ed5567"
+    },
+    {
+      "path": "crates/larp-gpu/src/hostmem.rs",
+      "start_line": 397,
+      "end_line": 409,
+      "claim": "The hostmem account line prints the Streamed pool with its kept mip texture bytes (mips::kept_bytes, taken once per line under the handles' lock).",
+      "file_sha256": "d075d0924a5bce3788f6b3ef85d5e1fd8c6625b105cba20802a7d0c9aa23bf4a",
+      "range_sha256": "d7aa15644c2308d8e497173c2d2a46549ccf0d3d2f0940b9dc984052a7dba901"
+    },
+    {
+      "path": "crates/larp-gpu/src/pieces.rs",
+      "start_line": 29,
+      "end_line": 49,
+      "claim": "Streamed geometry pieces live in large card buffers of LARGE bytes. A piece over half of one gets a committed buffer of its own. A large buffer is a reserved (sparse, class Geometry) buffer mapped in CHUNK-sized chunks: a piece holds its chunks from making until its space is free again, and a chunk no piece holds is unmapped after the sparse idle time. The comment cites 611 MB of pieces held in four large buffers (1,024 MB reserved). Pieces are placed first fit to keep chunks few. Where the host lacks the tier, the buffer is committed whole. Free space is a first-fit list in 256-byte units.",
+      "file_sha256": "19ef2db5d9bf8ecf5ec9a2fbdd04af67a9abd83a53af32b6e0cd042f7b8d65e8",
+      "range_sha256": "f40833cd5e4cccdafb249f6e0841cbae259d1d82f30fdb6eccb33d115fab6ae6"
+    },
+    {
+      "path": "crates/larp-gpu/src/pieces.rs",
+      "start_line": 50,
+      "end_line": 77,
+      "claim": "Host copy and lifetime: at the making, the system copy's bytes are read into upload memory on the making thread, and a vertex copy's bytes go up again at each fill. Copies go to the copy queue before the next host submission. Waiting upload bytes are bounded by MOST, and a making past the bound waits up to 1 s. Upload memory is made with no lock held. A piece lives as long as its buffer object (gbuf_release), or until the streaming allocator takes its system memory back. Freed space returns only after the submissions started before the release have finished.",
+      "file_sha256": "19ef2db5d9bf8ecf5ec9a2fbdd04af67a9abd83a53af32b6e0cd042f7b8d65e8",
+      "range_sha256": "178ce84645c406e2f45a8530c9db948b591827f238cf77bee2a0fca0cf5c8725"
+    },
+    {
+      "path": "crates/larp-gpu/src/pieces.rs",
+      "start_line": 78,
+      "end_line": 90,
+      "claim": "Several buffer objects over the same (or overlapping) bytes each get their own piece and their own upload of those bytes. Nothing is shared, because nothing tells whether the earlier object is still live, and a program's write through one object must not be seen through another. Makings over a live piece's bytes are counted, with those bytes.",
+      "file_sha256": "19ef2db5d9bf8ecf5ec9a2fbdd04af67a9abd83a53af32b6e0cd042f7b8d65e8",
+      "range_sha256": "a54d6ef28655b5c93edc2fcb4276bc6ecb9a207df2d09e62701a6b285543e9d4"
+    },
+    {
+      "path": "crates/larp-gpu/src/pieces.rs",
+      "start_line": 121,
+      "end_line": 144,
+      "claim": "Constants: LARGE = 256 MiB, TAIL = 1 MiB, UNIT = 256 B, OWN = LARGE/2 (128 MiB), CHUNK = 4 MiB (chosen so that per-frame makings and releases map and unmap few chunks, since a mapping is a graphics-queue operation the copy queue then waits for), UPLOAD = 32 MiB upload buffers, OWN_UPLOAD = 8 MiB, MOST = 256 MiB of waiting upload bytes. None is documented as measured.",
+      "file_sha256": "19ef2db5d9bf8ecf5ec9a2fbdd04af67a9abd83a53af32b6e0cd042f7b8d65e8",
+      "range_sha256": "faed4fec3aa4e09cc70f6f6ffeae83eb83a095fd6a48bd9d89fb093d1c63cf25"
+    },
+    {
+      "path": "crates/larp-gpu/src/pieces.rs",
+      "start_line": 351,
+      "end_line": 389,
+      "claim": "State::settle frees resting space once its submissions have finished. Rest::Units gives units back to the large buffer's free list and hands the sparse Span out to be dropped (which releases its chunks to sparse idle handling). Only Rest::Own removes a buffer. Removed buffers and spans are dropped outside the STATE lock (reap_now). The only buffers.remove call in pieces.rs is the own-buffer path here (line 369), so large buffers are never released once made.",
+      "file_sha256": "19ef2db5d9bf8ecf5ec9a2fbdd04af67a9abd83a53af32b6e0cd042f7b8d65e8",
+      "range_sha256": "5e393948b099699fed0471ce430730d4a42321e78ec9fd0ad93e70d2b71d6005"
+    },
+    {
+      "path": "crates/larp-gpu/src/pieces.rs",
+      "start_line": 473,
+      "end_line": 512,
+      "claim": "State::room: len > OWN gets a new own committed buffer, sized len + TAIL rounded to 64 KiB. Otherwise it scans the large buffers in slot order with take_units (linear first fit over each free BTreeMap), and makes a new large buffer only if none fits. For a sparse buffer, it takes a Span over the piece's chunks; if the card has no chunk memory, the units are given back and the making is refused (counted).",
+      "file_sha256": "19ef2db5d9bf8ecf5ec9a2fbdd04af67a9abd83a53af32b6e0cd042f7b8d65e8",
+      "range_sha256": "3947ed9b96ed3e1ce7ae275b743c5fead1d4ee241808e5697cfec1d82a1eb60f"
+    },
+    {
+      "path": "crates/larp-gpu/src/pieces.rs",
+      "start_line": 514,
+      "end_line": 537,
+      "claim": "State::release removes the piece from the indexes and ends staged views over it. It pushes the space (units plus span, or the own buffer's slots) onto resting, keyed by the submission count started at release, and updates the lock-free NEXT_REST mirror.",
+      "file_sha256": "19ef2db5d9bf8ecf5ec9a2fbdd04af67a9abd83a53af32b6e0cd042f7b8d65e8",
+      "range_sha256": "d4dd3f7ac22f3c4a83e283cf4fbff78b4b5dc2c30451d0c3ac673a73455a61c0"
+    },
+    {
+      "path": "crates/larp-gpu/src/pieces.rs",
+      "start_line": 545,
+      "end_line": 625,
+      "claim": "Pieces' upload memory: cuts of 16-byte multiples come from the current 32 MiB upload buffer. A request over 8 MiB gets a buffer of its own. When the current buffer lacks room, a new 32 MiB buffer is made (make_upload, with no lock held) and replaces it. The replaced buffer is dropped as a spare, and the in-flight copies' clones keep it alive. Unlike staging.rs arenas, there is no pool of finished upload buffers to reuse.",
+      "file_sha256": "19ef2db5d9bf8ecf5ec9a2fbdd04af67a9abd83a53af32b6e0cd042f7b8d65e8",
+      "range_sha256": "f2c9b4140cdfcae367c07804a535bbc41b7f3b69d79453d6a81ce30ddc4f0e1b"
+    },
+    {
+      "path": "crates/larp-gpu/src/pieces.rs",
+      "start_line": 668,
+      "end_line": 759,
+      "claim": "make: buffers outside the pager arena get no piece. Under STATE, make settles resting space, releases the object's previous piece if it was made again without an end (REMADE), and counts OVER_LIVE/OVER_BYTES when live pieces meet the new system range. It then takes room, inserts the piece into the address, system-range (64 KiB REACH) and object indexes, and outside the lock calls go_up for the whole length.",
+      "file_sha256": "19ef2db5d9bf8ecf5ec9a2fbdd04af67a9abd83a53af32b6e0cd042f7b8d65e8",
+      "range_sha256": "a1595cff8392437d3ccd5a420c074a5ce1b6b6614ef32662d48798b9966a2649"
+    },
+    {
+      "path": "crates/larp-gpu/src/pieces.rs",
+      "start_line": 793,
+      "end_line": 853,
+      "claim": "go_up: wait_for_room blocks the making thread on a Condvar while waiting upload bytes exceed MOST (256 MiB), up to 1 s, counting WAITS and WAIT_TIMEOUTS. It cuts upload memory, reads title memory into it with read_title (a CPU copy into upload memory), then re-checks under STATE that the piece (by id) still exists before queuing a CopyClass::Pieces copy. A copy for a piece already released is dropped.",
+      "file_sha256": "19ef2db5d9bf8ecf5ec9a2fbdd04af67a9abd83a53af32b6e0cd042f7b8d65e8",
+      "range_sha256": "2ca653e42f3db8fa8e9eec160a22bc4ef00ad10dc58d028efc2bc7c1e95795d9"
+    },
+    {
+      "path": "crates/larp-gpu/src/pieces.rs",
+      "start_line": 857,
+      "end_line": 878,
+      "claim": "take(): skips STATE entirely when no copies wait and no resting space is due (lock-free HAS_COPIES/NEXT_REST check). Otherwise it settles, drains copies, resets waiting bytes, drops settled objects outside the lock and wakes blocked makers.",
+      "file_sha256": "19ef2db5d9bf8ecf5ec9a2fbdd04af67a9abd83a53af32b6e0cd042f7b8d65e8",
+      "range_sha256": "7fa2b76306f2fa47513bdd1517e33909a7a17b728a88068506d34a8bc3d8ff3b"
+    },
+    {
+      "path": "crates/larp-gpu/src/pieces.rs",
+      "start_line": 883,
+      "end_line": 929,
+      "claim": "filled: a vertex copy's fill re-uploads the overlapping bytes of every piece meeting the range (one go_up each). released: the streaming allocator's take-back releases every piece whose system range meets it (called from pager.rs:710 and pager.rs:818).",
+      "file_sha256": "19ef2db5d9bf8ecf5ec9a2fbdd04af67a9abd83a53af32b6e0cd042f7b8d65e8",
+      "range_sha256": "1fedf27dcf3b6b93febba9ef00a4531f9286f08003620323d1bf0cb3a8ddf83e"
+    },
+    {
+      "path": "crates/larp-gpu/src/pieces.rs",
+      "start_line": 1207,
+      "end_line": 1215,
+      "claim": "pieces' per-frame counters (add) increment only in diagnostics builds; in release builds add is a no-op.",
+      "file_sha256": "19ef2db5d9bf8ecf5ec9a2fbdd04af67a9abd83a53af32b6e0cd042f7b8d65e8",
+      "range_sha256": "1b65ae1825ce105044d56d9d38783407ae841a32cbcdf7f6dd05aefb6eda5dec"
+    },
+    {
+      "path": "crates/larp-gpu/src/pieces.rs",
+      "start_line": 1382,
+      "end_line": 1478,
+      "claim": "Diagnostics report (called from copystat.rs:1373): makings, fills, uploads, releases, OVER_LIVE/OVER_BYTES, large/own buffers made, live pieces and MB, resting spaces, waiting upload MB, refusals, waits/timeouts. It also prints the sparse Geometry counts (reserved, held, chunks mapped, maps/unmaps per frame, copy-queue waits for mappings) and what live pieces would hold with memory steps of 64 KiB, 256 KiB, 1 MiB and 4 MiB. That is an existing measurement for the CHUNK size trade-off.",
+      "file_sha256": "19ef2db5d9bf8ecf5ec9a2fbdd04af67a9abd83a53af32b6e0cd042f7b8d65e8",
+      "range_sha256": "39745108e9b1085489f946756f1925f4a80b7ad82a1131eb8e1f7cf441461641"
+    },
+    {
+      "path": "crates/larp-gpu/src/host.rs",
+      "start_line": 7188,
+      "end_line": 7210,
+      "claim": "Host::pieces_send: drains pieces::take, flushes pending tile mappings (sparse::send), makes the copy queue wait for them (copies_behind_tiles), sends the copies, and retires the upload and destination buffers until the submission finishes.",
+      "file_sha256": "9e7733dddc9be0f1ed7399a7e154db537efa4156ee12e22d7ff3c344a3c6bad4",
+      "range_sha256": "66bea42257945408b000cb1950d31c74623b21eb3385fbbe7d515300f9fef693"
+    },
+    {
+      "path": "crates/larp-gpu/src/host.rs",
+      "start_line": 6728,
+      "end_line": 6752,
+      "claim": "Under LARP_OPT_COPY_BATCH, small_and_heap_send drains the pieces copies, non-readback small sends and fed-heap copies (heapfeed::take_for_send) into one copy_send_refs submission. Tile mappings are flushed only when pieces copies exist. This existing batching already merges these copy sources at submission level.",
+      "file_sha256": "9e7733dddc9be0f1ed7399a7e154db537efa4156ee12e22d7ff3c344a3c6bad4",
+      "range_sha256": "24d5b72f632cc84996c1c057b4b9c99de58ecbfdaebd321e1029336658da13a3"
+    },
+    {
+      "path": "crates/larp-gpu/src/host.rs",
+      "start_line": 12770,
+      "end_line": 12792,
+      "claim": "Host::upload_buffer first tries a placed buffer from heaps.rs Kind::Upload heaps, mapped whole, and falls back to a committed upload resource. So pieces' 32 MiB upload buffers (= heaps.rs MOST) are normally placed resources: each replacement is a CreatePlacedResource plus Map on reused heap memory, not a kernel commit.",
+      "file_sha256": "9e7733dddc9be0f1ed7399a7e154db537efa4156ee12e22d7ff3c344a3c6bad4",
+      "range_sha256": "6d61a713195e5e6de1eb265fc62f2e4126682049ce14054575a52d500b59e91d"
+    },
+    {
+      "path": "crates/larp-gpu/src/heapfeed.rs",
+      "start_line": 1,
+      "end_line": 17,
+      "claim": "The title's graphics heap gets one buffer in card memory, the layer's only copy of it. Its whole range goes up once at making (fill). After that, each range the title announces as written is copied from title memory into upload memory at once on the caller's thread, and a copy into the card buffer is queued. The copies are sent before each host submission, which waits for them. Nothing is read back or compared, and the card-only ranges (frame heaps 4 and 5) are never copy destinations.",
+      "file_sha256": "19c0c9fe0e31cfeddc3e59d75ff52749b59df013d4fa97e1cc70637d79fe3567",
+      "range_sha256": "20f20e0875211c3475ef969a88f7d28586f28e8f2bf1dff66f7a22f5932859f2"
+    },
+    {
+      "path": "crates/larp-gpu/src/heapfeed.rs",
+      "start_line": 206,
+      "end_line": 246,
+      "claim": "One global FEED mutex holds the heap, the queued copies, a staging::Staging (the reused 16 MiB arenas of staging.rs) and the card-own ranges. Upload memory is made with the lock released, because every submission takes this lock.",
+      "file_sha256": "19c0c9fe0e31cfeddc3e59d75ff52749b59df013d4fa97e1cc70637d79fe3567",
+      "range_sha256": "ff174066fc660137592adb302ecfa358f8ab2744c2aea1ce3e5cfe3891f9c9ec"
+    },
+    {
+      "path": "crates/larp-gpu/src/heapfeed.rs",
+      "start_line": 277,
+      "end_line": 301,
+      "claim": "Per-event copy counts and bytes, refused, dropped, faulted reads and microseconds the feed lock was held (HELD_US) are counted with count(), which is not gated on diagnostics. Upload buffers made for the feed (arenas versus own buffers, and bytes) are counted too. line() (heapfeed.rs:1476-1530, called from host.rs:13199) prints them per frame at debug level.",
+      "file_sha256": "19c0c9fe0e31cfeddc3e59d75ff52749b59df013d4fa97e1cc70637d79fe3567",
+      "range_sha256": "0e991107c1443cf8f9f33ccfb75e413373de1806c45c5df4410ae599f2e3867b"
+    },
+    {
+      "path": "crates/larp-gpu/src/heapfeed.rs",
+      "start_line": 328,
+      "end_line": 348,
+      "claim": "Feed::queue cuts staging memory and copies the title bytes straight into the write-combined upload memory (take: safecopy, falling back to a kernel read and then zeros). It pushes one Queued copy per range, all while the feed lock is held. In diagnostics with LARP_HEAP_CHECK the bytes also go through a full PC-memory model of the heap.",
+      "file_sha256": "19c0c9fe0e31cfeddc3e59d75ff52749b59df013d4fa97e1cc70637d79fe3567",
+      "range_sha256": "415c34f5cbcc1436b7934826c53f5bb099756fc7075699c66f725583913812d5"
+    },
+    {
+      "path": "crates/larp-gpu/src/heapfeed.rs",
+      "start_line": 366,
+      "end_line": 444,
+      "claim": "fill uploads the heap's entire range in one queue call (one staging cut, so an own upload buffer when larger than the arena limit). It then registers the heap and publishes RANGE/FED. The fed copy is made once and kept for the whole run (FED OnceLock, never let go).",
+      "file_sha256": "19c0c9fe0e31cfeddc3e59d75ff52749b59df013d4fa97e1cc70637d79fe3567",
+      "range_sha256": "d68fdea3c171c0e50ce5f2eac7accf690b18ae33a405f1386b791d5cdd63c1b4"
+    },
+    {
+      "path": "crates/larp-gpu/src/heapfeed.rs",
+      "start_line": 484,
+      "end_line": 558,
+      "claim": "written: ranges outside the heap return with no lock. Inside, it splits the range around the card-own ranges and queues each part (copy and enqueue in one lock section). It refuses and counts card-own bytes, releases the lock to make missing upload memory and resumes from that range. Each announcement queues its own copies: there is no merging of ranges that overlap or adjoin earlier queued ones, so bytes announced twice before a submission are copied twice.",
+      "file_sha256": "19c0c9fe0e31cfeddc3e59d75ff52749b59df013d4fa97e1cc70637d79fe3567",
+      "range_sha256": "b26c1301a3b18106d06573047e0ad99f92f1da1e9635a2c457c543afb0c5ec58"
+    },
+    {
+      "path": "crates/larp-gpu/src/heapfeed.rs",
+      "start_line": 1539,
+      "end_line": 1598,
+      "claim": "Existing measurement: when cardzones::times() (LARP_CARD_TIMES) is on, lie() sorts each send's copies by destination. It counts copies overlapping an earlier one, exactly adjacent (and adjacent in upload memory too), within 64 B, within 4 KiB, or further, and reports the resulting number of blocks. The stated purpose is to see 'what fewer and larger copies could be'.",
+      "file_sha256": "19c0c9fe0e31cfeddc3e59d75ff52749b59df013d4fa97e1cc70637d79fe3567",
+      "range_sha256": "6b636076fa70a41c8defdf18a3c94c15c55efb47df968fab83620462ed0a4d46"
+    },
+    {
+      "path": "crates/larp-gpu/src/heapfeed.rs",
+      "start_line": 1600,
+      "end_line": 1667,
+      "claim": "take_for_send/send drain the queued copies under the feed lock and mark their staging arenas as taken by the submission number (so arenas are reused once it finishes). They send the copies as CopyClass::Heap to the card buffer and retire own (non-arena) upload buffers until the submission finishes.",
+      "file_sha256": "19c0c9fe0e31cfeddc3e59d75ff52749b59df013d4fa97e1cc70637d79fe3567",
+      "range_sha256": "6cc497341f1089252d4796171ee0b3d6cb4a5125a9db25eeb3880868b6c216c5"
+    },
+    {
+      "path": "crates/larp-gpu/src/wcheap.rs",
+      "start_line": 34,
+      "end_line": 65,
+      "claim": "Existing optimization (GPU-owned 'taken' buffers): a write-combined-heap buffer that gbuf_create_resource allocates with an unordered-access bind (0x80) or a copy-destination bind (0x104/0x108), is not a readback ring and not a ring member (except members of the rings made inside taken_rings_making's three functions), is the GPU's from creation to release. Its host copy is a card buffer that nothing refreshes, snapshots, compares or writes back. It is taken at registration inside the creation, so no copy or view of it exists before. Its initial data, and the whole buffer at the close of each write lock, go up from title memory ahead of the next submission (shadow::owned_sends). Its release gives the range back and lets the copy go.",
+      "file_sha256": "3ba1d29d7a8ac959251e86acc3df2047b3cc4deb10879e4ed09cae3be05358be",
+      "range_sha256": "bc911391fd50dd16867777d5d4d047a00d00a7dfcb70808ed5ba24a9208213d9"
+    },
+    {
+      "path": "crates/larp-gpu/src/wcheap.rs",
+      "start_line": 221,
+      "end_line": 241,
+      "claim": "Readback objects are taken in registering before the general rule: the creation allocates, has the 0x80 bind and the readback mark ((mem_flags >> 3) & 2), is not the 0x980 class, lies in the coherent or write-combined heap, and regions::take succeeds. It is then registered as Taken(true), its bufobj decision is Out::ReadbackObject, and copyback::readbacks::created is called.",
+      "file_sha256": "3ba1d29d7a8ac959251e86acc3df2047b3cc4deb10879e4ed09cae3be05358be",
+      "range_sha256": "128ae889b912f5e302303cd294b9232af9cae5f7b402c46fba37b97ee2185a4d"
+    },
+    {
+      "path": "crates/larp-gpu/src/wcheap.rs",
+      "start_line": 242,
+      "end_line": 284,
+      "claim": "Ownership rule for other taken buffers: candidate = allocates, take_bind(class_bind), cpu_kind (mem_flags & 3) <= 1, not class 0x980, wholly in the write-combined heap. A candidate is left out (counted in diagnostics) if it is a ring member of a non-taken ring, a readback ring, or overlaps an existing take (regions::take fails). A taken buffer is excluded from the bufobj class (Out::GpuWrite); a non-taken allocation may become a bufobj Object instead.",
+      "file_sha256": "3ba1d29d7a8ac959251e86acc3df2047b3cc4deb10879e4ed09cae3be05358be",
+      "range_sha256": "fd31a62ce04f5845b503300d03a8c8d0c35cf3708e47767e800cd10ab673b98c"
+    },
+    {
+      "path": "crates/larp-gpu/src/wcheap.rs",
+      "start_line": 346,
+      "end_line": 381,
+      "claim": "create_ended: if the title's creation failed, a take made inside it is undone (readbacks::released for a readback object, regions::untake and shadow::let_go_taken), so a failed creation leaves no GPU-owned range behind.",
+      "file_sha256": "3ba1d29d7a8ac959251e86acc3df2047b3cc4deb10879e4ed09cae3be05358be",
+      "range_sha256": "58c1a927e52dfe88d01471f7855d671a8ce7e50007ef911518ba9700a3ecaaa5"
+    },
+    {
+      "path": "crates/larp-gpu/src/wcheap.rs",
+      "start_line": 788,
+      "end_line": 805,
+      "claim": "unlocking: for a taken buffer (lock seen, mode != 1), no final range is made; shadow::taken_written sends the whole buffer from title memory to its copy. Readback objects are routed to readbacks::closing earlier (lines 754-758).",
+      "file_sha256": "3ba1d29d7a8ac959251e86acc3df2047b3cc4deb10879e4ed09cae3be05358be",
+      "range_sha256": "a7e2beb43d9ba135cbeefbf4f347d4d7d3aa7ccbdcf971f6ef24c22d70396fad"
+    },
+    {
+      "path": "crates/larp-gpu/src/wcheap.rs",
+      "start_line": 888,
+      "end_line": 893,
+      "claim": "created: a taken buffer and a buffer object get no final range (finals::end with Ended::Allocated), so the finals refresh machinery never refreshes their copies.",
+      "file_sha256": "3ba1d29d7a8ac959251e86acc3df2047b3cc4deb10879e4ed09cae3be05358be",
+      "range_sha256": "80d1357deec8e6f8123674eae4d68bd8d5bd551a42be9192bebff18cc5ae59cc"
+    },
+    {
+      "path": "crates/larp-gpu/src/wcheap.rs",
+      "start_line": 908,
+      "end_line": 937,
+      "claim": "released (gbuf_release_parts): a bufobj object is let go; a readback object is removed (readbacks::released), its range untaken and its copy let go via shadow::let_go_taken; for cpu_kind <= 1 a taken range is untaken and its copy let go. This is the release half of the ownership rule.",
+      "file_sha256": "3ba1d29d7a8ac959251e86acc3df2047b3cc4deb10879e4ed09cae3be05358be",
+      "range_sha256": "ad41e58d0bba25dd21d6f56d5a36dc731afd72a166bb3e880bfb3cb8796c415e"
+    },
+    {
+      "path": "crates/larp-gpu/src/shadow.rs",
+      "start_line": 3665,
+      "end_line": 3694,
+      "claim": "taken_written: if the taken buffer's copy exists, the whole buffer goes up now (owned_upload, Upload::Written); otherwise the table entry is marked upload = true so the bytes go up when the copy is made. The upload is always the whole buffer, never a dirty sub-range.",
+      "file_sha256": "cb7286068e1b19ae74aac9ecd4b945a25cfbaa3caf5c383ec4c2eb21dcc413f4",
+      "range_sha256": "bd7b6205c0dda7159cec092e484639ab5094ab25d645f3e409bad491bfbbeaeb"
+    },
+    {
+      "path": "crates/larp-gpu/src/shadow.rs",
+      "start_line": 3718,
+      "end_line": 3739,
+      "claim": "let_go_taken removes the taken entries at start from the buffer table and passes their copies to host::retire; lists that still hold a copy keep it alive until they finish.",
+      "file_sha256": "cb7286068e1b19ae74aac9ecd4b945a25cfbaa3caf5c383ec4c2eb21dcc413f4",
+      "range_sha256": "82897f39263cdeaead85f7358f24401b4ba2cb0046c89dcd164df83d30dcd03b"
+    },
+    {
+      "path": "crates/larp-gpu/src/shadow.rs",
+      "start_line": 3841,
+      "end_line": 3865,
+      "claim": "owned_upload cuts upload memory from a staging::Staging (the reused 16 MiB arenas) under OWNED_SENDS; when no memory fits, the lock is dropped, the memory is made unlocked and the cut retried. If none can be made the upload is counted as lost (no_upload).",
+      "file_sha256": "cb7286068e1b19ae74aac9ecd4b945a25cfbaa3caf5c383ec4c2eb21dcc413f4",
+      "range_sha256": "470225af56173d2ac9e7bcd09308c51aa46c8f989021801d772f3e7aab60d599"
+    },
+    {
+      "path": "crates/larp-gpu/src/shadow.rs",
+      "start_line": 3955,
+      "end_line": 3963,
+      "claim": "owned_sends drains the waiting taken/object/readback uploads for submission `number` and marks their arenas taken by it, so the arenas are reused once that submission finishes.",
+      "file_sha256": "cb7286068e1b19ae74aac9ecd4b945a25cfbaa3caf5c383ec4c2eb21dcc413f4",
+      "range_sha256": "0d84e362a3e3ff1d7ba53f29f3bb83efdf96f78e5ca3e97cb6ffbab0b1f474af"
+    },
+    {
+      "path": "crates/larp-gpu/src/host.rs",
+      "start_line": 6868,
+      "end_line": 6887,
+      "claim": "small_send: owned uploads of taken buffers (CopyClass::Taken) and buffer objects (CopyClass::Object) are sent as one copy_send; readback-object uploads are partitioned out and handled separately.",
+      "file_sha256": "9e7733dddc9be0f1ed7399a7e154db537efa4156ee12e22d7ff3c344a3c6bad4",
+      "range_sha256": "a1de0625c298733678bf1be83868161a58bcb6f18a06b7ab115cfa7cc943b91e"
+    },
+    {
+      "path": "crates/larp-gpu/src/copyback/readbacks.rs",
+      "start_line": 1,
+      "end_line": 28,
+      "claim": "Existing optimization (readback objects): members of gbuf_readback_create rings are the GPU's from creation to release: one card buffer, never refreshed from title memory, snapshotted or compared. The ranges a submission's lists declare written are copied behind that submission and land at the title's address after it has run, as the layer's own write. A read lock waits for nothing. The one CPU-written kind (vfx triangle collection, 2000 x 4 B) is detected at lock close by comparing title memory with what the layer last left there; a difference sends the whole member up.",
+      "file_sha256": "942bc42149d4a3796f5181f8f33dbce9e9d5ceab51940adb33904a5f77b2f750",
+      "range_sha256": "cd4bf467f35cc9da9cfdf84cb1c86cf2a0d20f7f1be1e8ada5e7f895ddefc0dd"
+    },
+    {
+      "path": "crates/larp-gpu/src/copyback/readbacks.rs",
+      "start_line": 118,
+      "end_line": 136,
+      "claim": "Readback::buffer reuses a per-object read-back buffer whose last submission has finished; otherwise it makes a new one (Pool::ReadBack, object size). Only MOST = 4 buffers per object are kept; a fifth or later buffer needed while four are in flight is made and not kept (dropped after use). BUFFERS/BUFFER_BYTES count creations.",
+      "file_sha256": "942bc42149d4a3796f5181f8f33dbce9e9d5ceab51940adb33904a5f77b2f750",
+      "range_sha256": "aca16bb73ad29a9e3cbae27ef54118d63da711c967968f52fe077c7aa25fa57c"
+    },
+    {
+      "path": "crates/larp-gpu/src/copyback/readbacks.rs",
+      "start_line": 362,
+      "end_line": 404,
+      "claim": "copies(): returns at once when no readback object exists (ANY). Otherwise it gathers each list's declared readback writes, clips them to the object, merges them per object across the runs, skips released objects and gets one read-back buffer per object. Ranges are joined (shadow::joined), so only declared bytes are copied.",
+      "file_sha256": "942bc42149d4a3796f5181f8f33dbce9e9d5ceab51940adb33904a5f77b2f750",
+      "range_sha256": "b62a75f3c608db389bfc43931ea3a4e206b2d36f655216ab62ea08d60423ac96"
+    },
+    {
+      "path": "crates/larp-gpu/src/copyback/readbacks.rs",
+      "start_line": 426,
+      "end_line": 442,
+      "claim": "record: one UAV barrier, then one CopyBufferRegion per joined range from the card copy into the read-back buffer, behind what the submission's shaders wrote.",
+      "file_sha256": "942bc42149d4a3796f5181f8f33dbce9e9d5ceab51940adb33904a5f77b2f750",
+      "range_sha256": "3fd3dd4522558331ce7fad867e750437248a32f35bae9b1d0ff1899d1ea26949"
+    },
+    {
+      "path": "crates/larp-gpu/src/copyback.rs",
+      "start_line": 222,
+      "end_line": 274,
+      "claim": "copyback::behind: after the runs' layouts are applied, texture read-backs (buffers::written) and readback-object copies are recorded on one list behind the submission's last run (record_behind); the backs are deferred onto that list (defer_readback_backs, defer_texture_backs). Nothing is recorded when neither exists.",
+      "file_sha256": "d4a60a542d6ec9f88f50e429ade03ccdc685aa163eb42b263eded614a7c8f3f3",
+      "range_sha256": "dba0e48c3824d76738470e9152371501759b2f45c1d4b087c8d3047c53e57a4b"
+    },
+    {
+      "path": "crates/larp-gpu/src/copyback/readbacks.rs",
+      "start_line": 489,
+      "end_line": 539,
+      "claim": "land(): for each copy of a finished submission, unless the object was released, it maps the read-back buffer over [first range start, last range end), writes each joined range to title memory through watch::our_write (so write-watch does not treat it as a title write), unmaps, then recomputes title_hash over the WHOLE object and stores it. Latency in frames is counted (LATENCY_FRAMES/LATENCY_MOST). A Tracy zone 'copies back: readback objects land' covers it.",
+      "file_sha256": "942bc42149d4a3796f5181f8f33dbce9e9d5ceab51940adb33904a5f77b2f750",
+      "range_sha256": "faecd4e48a8c78993bfd5b4458e9fff52c70e0b89fbb7876128633e56883589e"
+    },
+    {
+      "path": "crates/larp-gpu/src/copyback/readbacks.rs",
+      "start_line": 476,
+      "end_line": 485,
+      "claim": "title_hash reads the whole object from title memory into a reused thread-local scratch Vec and hashes it with blake3 (a full-object read and hash per call, without per-call allocation once the scratch is large enough).",
+      "file_sha256": "942bc42149d4a3796f5181f8f33dbce9e9d5ceab51940adb33904a5f77b2f750",
+      "range_sha256": "e19b325060af8216a2e71df08a901f1c8fe938558fb850cd1971a2e5c347d42a"
+    },
+    {
+      "path": "crates/larp-gpu/src/copyback/readbacks.rs",
+      "start_line": 597,
+      "end_line": 622,
+      "claim": "closing(): at every tex_unlock on a readback object (read locks included, via wcheap::unlocking), title_hash hashes the whole object and compares it with the last stored hash. Unchanged closes stop there; a difference counts CPU_WRITES and sends the whole object up (shadow::readback_written).",
+      "file_sha256": "942bc42149d4a3796f5181f8f33dbce9e9d5ceab51940adb33904a5f77b2f750",
+      "range_sha256": "b7c9d22858f1017df8e9dc6b8cf7e5534e045d030c0cfa1eecc12bf6cd375a1a"
+    },
+    {
+      "path": "crates/larp-gpu/src/copyback/readbacks.rs",
+      "start_line": 293,
+      "end_line": 305,
+      "claim": "released(): the object leaves OBJECTS and alive is set false under its mutex, so copies still in the air are not written to title memory when they land (land checks alive under the same lock).",
+      "file_sha256": "942bc42149d4a3796f5181f8f33dbce9e9d5ceab51940adb33904a5f77b2f750",
+      "range_sha256": "131d347628cffd1c0989b20b77f6f830c2367790227662086e8f5a4a61c057ea"
+    },
+    {
+      "path": "crates/larp-gpu/src/host.rs",
+      "start_line": 6304,
+      "end_line": 6316,
+      "claim": "read_backs(list), run after a list's submission has completed, lands texture backs (copyback::ran) and readback-object backs (readbacks::land) deferred on that list.",
+      "file_sha256": "9e7733dddc9be0f1ed7399a7e154db537efa4156ee12e22d7ff3c344a3c6bad4",
+      "range_sha256": "1fec0f6856d9c22f85bb4b591ad6f9d68f640f562a72a6bbcdf88d47e079b139"
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 29,
+      "end_line": 42,
+      "claim": "Ray-tracing structure memory: every block the title asks for (xmem_alloc_wc_256_or_break) is a host buffer (reserved) named by its card address. A free of an arena range ends the layer's record there; a free of a block releases its buffer once in-flight submissions have run and ends every record in it. The title's ordering keeps a range from being rewritten while a list reading it may run.",
+      "file_sha256": "ed9087de9f88cbefb54dec5a3c64444b895dbbdb7dc33a459c05c3abafcbbf00",
+      "range_sha256": "7a73709d0976d5f1db72707a2778c8fbb4abdda862471691ad6c5b3a41328291"
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 44,
+      "end_line": 60,
+      "claim": "Prebuilt (rehydrated) structures lie in 256-byte-aligned ranges of shared buffers (Slab, Lease). A rehydrate at a mapped address builds in place when the range is large enough, else into a new range. A prebuilt structure ends when the streamed memory its address lies in is taken back; its range is free again only once no top level built while it was alive can name it. Buffer lifetime: a buffer is released only when the title frees it (block) or its last range goes (slab), and no top level built from it nor any list that used it (until reset) holds it.",
+      "file_sha256": "ed9087de9f88cbefb54dec5a3c64444b895dbbdb7dc33a459c05c3abafcbbf00",
+      "range_sha256": "45b7b936551d0ff4ba501dc7a8387d3c6274488febc8e177aeea0637c00f5e35"
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 81,
+      "end_line": 96,
+      "claim": "Blocks and the positions pool are reserved buffers mapped chunk by chunk where used (made whole where that cannot be). Spans are held by the structure record, top levels built over it (Holds), every list that builds into/copies/binds it until reset, and view-heap slots that show a top level (Shown). The title gives memory back two fills after its last request at the earliest, so an unmapping goes behind everything submitted. A remapped chunk holds anything; every taker writes before reading.",
+      "file_sha256": "ed9087de9f88cbefb54dec5a3c64444b895dbbdb7dc33a459c05c3abafcbbf00",
+      "range_sha256": "1f0316e00762fe56c11803b9c53e9bc1df90b81389c1ad8080e9163c681d0b72"
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 128,
+      "end_line": 134,
+      "claim": "POOL_CHUNK = 1 MiB for the positions pool; BLOCK_CHUNK = 64 KiB (one tile) for structure blocks, chosen because where the title's allocators place structures in a block was not read. Neither is documented as measured.",
+      "file_sha256": "ed9087de9f88cbefb54dec5a3c64444b895dbbdb7dc33a459c05c3abafcbbf00",
+      "range_sha256": "061851ad3ec1a83914abf642c3fc72239b13b5d9decad483496f276ccff43e48"
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 1095,
+      "end_line": 1133,
+      "claim": "Holds (a top level's buffers, leases and spans of the bottom levels alive at its build) keeps them from release/reuse/unmapping while the top level stands or a list that built or used it is not reset. keep_holds/keep_span add them to a list's holds once per list.",
+      "file_sha256": "ed9087de9f88cbefb54dec5a3c64444b895dbbdb7dc33a459c05c3abafcbbf00",
+      "range_sha256": "a6af0160f6d808ddbacb23f43f3904bd2c9acbfb2ac5d622cc9843a81923c369"
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 1159,
+      "end_line": 1190,
+      "claim": "rt::released (from the pager's take-back): every structure named in the taken-back range is removed from MAP and ended; counts C_ENDED_WITH_MEMORY and C_ENDED_UNLEASED (a non-prebuilt structure found there, expected 0). Dropping the record releases its Lease only if no Holds or list still references it.",
+      "file_sha256": "ed9087de9f88cbefb54dec5a3c64444b895dbbdb7dc33a459c05c3abafcbbf00",
+      "range_sha256": "9ede01372658c83c180e42ef2e41b40d94185e39a901738d9441ff0872273b93"
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 1249,
+      "end_line": 1260,
+      "claim": "SLAB = 4 MiB (one heaps.rs piece, no kernel allocation), so a prebuilt structure costs its own bytes rather than a 64 KiB-aligned buffer; SLAB_OWN = 2 MiB: a larger structure gets a slab of its own size. The comment says the sizes of live prebuilt structures were not measured.",
+      "file_sha256": "ed9087de9f88cbefb54dec5a3c64444b895dbbdb7dc33a459c05c3abafcbbf00",
+      "range_sha256": "9efacb824421dc51fc0b1dba1184570ef14447702083b30924ada3856745447a"
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 1294,
+      "end_line": 1373,
+      "claim": "Lease::take rounds to 256 B and does a first fit over all slabs in creation order under the SLABS mutex (oldest first), making a new SLAB (or an own slab over SLAB_OWN) when none fits; the buffer is made with SLABS held. Lease::drop gives the range back; a slab whose used bytes reach 0 is removed and its buffer passed to host::retire (released after in-flight submissions). Partially used slabs are never compacted.",
+      "file_sha256": "ed9087de9f88cbefb54dec5a3c64444b895dbbdb7dc33a459c05c3abafcbbf00",
+      "range_sha256": "659f073b823c53873ce29cb53988262fab18081a1483b783693487b3acf10a50"
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 1396,
+      "end_line": 1414,
+      "claim": "Block: a reserved buffer (Sparse, BLOCK_CHUNK chunks) mapped where structures lie, because the title sizes the arena block for all it may hold and a top level's block for its capacity; made whole where a reserved buffer cannot be made.",
+      "file_sha256": "ed9087de9f88cbefb54dec5a3c64444b895dbbdb7dc33a459c05c3abafcbbf00",
+      "range_sha256": "3c855b69f5a8b19bc81baf7caa857bb2324d1f2fb8d5dad5ac66cc7736a23175"
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 1433,
+      "end_line": 1481,
+      "claim": "structure_buffer: a buffer whose card range meets streamed memory's window is kept aside and another made, up to ASIDE_MOST = 16 retries, so card-address names and prebuilt (streamed-address) names never collide; set-aside buffers are released when the function returns.",
+      "file_sha256": "ed9087de9f88cbefb54dec5a3c64444b895dbbdb7dc33a459c05c3abafcbbf00",
+      "range_sha256": "41d3e850f982d2a915cf58597b798845c42aeed5477dacb2c4728b2aa352c244"
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 1489,
+      "end_line": 1516,
+      "claim": "rt::block replaces xmem_alloc_wc_256_or_break: a reserved structure buffer inserted into BLOCKS by GPU address; when no buffer can be made, the title's own function allocates in title memory (counted) and no structure is built there.",
+      "file_sha256": "ed9087de9f88cbefb54dec5a3c64444b895dbbdb7dc33a459c05c3abafcbbf00",
+      "range_sha256": "90e19c9a36424f93a859716febe64cc5de9301944a3bf29fcb08c026ebe6e28d"
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 1535,
+      "end_line": 1583,
+      "claim": "rt::freed: an arena range ends only the record (the title reuses the range by its own order). A block is removed from BLOCKS, every record in it ends, and (resource, sparse) goes to host::retire; a reserved block's memory goes once no span of it is left either. Unknown addresses are counted and warned (first 8).",
+      "file_sha256": "ed9087de9f88cbefb54dec5a3c64444b895dbbdb7dc33a459c05c3abafcbbf00",
+      "range_sha256": "477c700007ee42494f595c8d60d7a5b3b86ff167d2e1b2b1c79e88c466a83b03"
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 555,
+      "end_line": 574,
+      "claim": "rt's buffer() first places the buffer in a heaps.rs Kind::Card heap (Pool::RayTracing) and falls back to a committed resource; this is how slab buffers avoid kernel allocations.",
+      "file_sha256": "ed9087de9f88cbefb54dec5a3c64444b895dbbdb7dc33a459c05c3abafcbbf00",
+      "range_sha256": "2549e1281224287025ff0876d18829eda4a90790b5ae0efa5116e1fcb5a2944a"
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 3139,
+      "end_line": 3155,
+      "claim": "A rehydrate builds in place into the mapped structure's lease when it is a structure of the same level whose size >= the new ResultDataMaxSizeInBytes (counted C_IN_PLACE); otherwise a new Lease of ResultDataMaxSizeInBytes is taken, and the old lease goes back when the new record replaces it. Leases are sized by the prebuild maximum.",
+      "file_sha256": "ed9087de9f88cbefb54dec5a3c64444b895dbbdb7dc33a459c05c3abafcbbf00",
+      "range_sha256": "b3bc81f81288bdc53d35ec47a537bad12279bd1c4478cdf4f36e2ff3d252a6b2"
+    },
+    {
+      "path": "crates/larp-gpu/src/rt.rs",
+      "start_line": 4775,
+      "end_line": 4789,
+      "claim": "Existing measurement (diagnostics): the report prints prebuilt ranges held and their MB, slab MB, slabs made/released per frame, and ended-with-memory / ended-unleased counts, so leased bytes can be compared with slab bytes.",
+      "file_sha256": "ed9087de9f88cbefb54dec5a3c64444b895dbbdb7dc33a459c05c3abafcbbf00",
+      "range_sha256": "cc3945ff0e4a7b3a62a0b148414ab15a993082ca77314e672e301a7e603a47f3"
+    }
+  ],
+  "dependency_hashes": {
+    "crates/larp-core/build.rs": "2cc2473565fd95da0031081a791bc651c4faf4cff1363be9e75eef399c696551",
+    "crates/larp-core/src/config.rs": "cfcf52e30ad2672175044eae3d3683552c505579f1b74f6f2c8208a3b3aa2a01",
+    "crates/larp-core/src/i18n.rs": "03effcaf3f387de457e0bc9f68e74161fed702f904869efec5097b0c5f1a748a",
+    "crates/larp-core/src/lib.rs": "05038e563c7325bfd9ad7788b1193836f7fe8cc7ea1c056a12089b46e3d97aba",
+    "crates/larp-core/src/logging.rs": "3f3ff6c1fcc68066095ea0294e877f054c1e05febf6a1dceb7751990c3289c5e",
+    "crates/larp-core/src/pad.rs": "12fe6432ef2c67795c90f9f63f72285aa3b065b0651bb63f6e6dd55421372f1c",
+    "crates/larp-core/src/policy.rs": "f722ec7d04999ae955399111170e026ed489a6087269005ba0471bc24b1a26b7",
+    "crates/larp-formats/src/bcpack.rs": "1d0c120192f934d478e88d509c9a8e3748ee32c0c7c9c471fa43a2af8b9674f1",
+    "crates/larp-formats/src/gfx.rs": "c57501b570575cd379f8a75342d2e1c5fb9156d964c63c1b96b43d7211fb4e9d",
+    "crates/larp-formats/src/lib.rs": "be97b16765c6a18f360f9c93767d9c0f64d80d50bba58bf9981b19f8c2f2e606",
+    "crates/larp-formats/src/texture.rs": "f6dc77c5d76e4b358a8feaae9c64d4ff1536b5fa7b6921b15c5e519d2c00a04a",
+    "crates/larp-formats/src/xma.rs": "f4274ee48e46314b5ef5c6d84af29b7f848f51fe8489758819e31488b587b3ad",
+    "crates/larp-formats/src/xma/tables.rs": "c70b135472b46851a48dee9d22fca839a1e0cd0ffd58d86fe0789534c3809e96",
+    "crates/larp-formats/tests/volume_depth_pitch.rs": "a154aacee0c0e9bff2eb5bcde8cc18a3d2efa367e3cee3bc7388b1dc9155cd6c",
+    "crates/larp-gpu/build.rs": "e03224949257c113221e22add235680ad956ff260e53962d3d113277a771d504",
+    "crates/larp-gpu/src/allocators.rs": "a54ebb3f3a55ab9e4109203cf4a6a92b7bd79b4850bd2928c20d10b4f0e4d5c1",
+    "crates/larp-gpu/src/amdgen.rs": "67902caf8cbd713615d36e60400e7ada40a6b0887a50fda862b0a465a79981f7",
+    "crates/larp-gpu/src/antilag.rs": "8f19e05a3cfe1e59749c48b6535b48a84b88c576b7c3d3b5bd15d78d9be7a92d",
+    "crates/larp-gpu/src/askwhy.rs": "78a66c19a70eb452fe0ef87b11d3dd1b743e66f1170e6be2e8cc67e63fac272b",
+    "crates/larp-gpu/src/barriers.rs": "29ac354893b1bd6b19522403ccdf5b8bcf7bd456b50b7d0556d52e907a61b2b5",
+    "crates/larp-gpu/src/bufobj.rs": "c5d214d1669dbe9cca4152ac6ca7832ec6fd2647c92c98a3a6d0c5a8534c3e0d",
+    "crates/larp-gpu/src/bvh.rs": "a7e96574bdb3bb1e74f8c1cb9a4f480006c7ab7dc27c53e9e501f96f29ba040f",
+    "crates/larp-gpu/src/byteviews.rs": "4d6d494fdb05253a41c07273ff7d8a60a0daf191f73ba76ec2eecdafd72fe93a",
+    "crates/larp-gpu/src/capture.rs": "68b22976c2b63712078efd434a063a9984a58ca5926d6ba57770bbb742ed8b11",
+    "crates/larp-gpu/src/cardmem.rs": "d91f85930acf9beddb37200f7ee1c2ae30bcfe44b5f3b2bd22077500efb3e3a0",
+    "crates/larp-gpu/src/cardzones.rs": "df628e25dcc6f144600f903d22c596f95703c15faa6a661e284ca8c8c3423604",
+    "crates/larp-gpu/src/console.rs": "b701d059a8ede547bf944fbf4fb22f475417d2778203c56b9ddceac956f36eae",
+    "crates/larp-gpu/src/copyback.rs": "d4a60a542d6ec9f88f50e429ade03ccdc685aa163eb42b263eded614a7c8f3f3",
+    "crates/larp-gpu/src/copyback/buffers.rs": "0c9285ddc0e873cb78170ed518a6aff6c7cde2e6a067f97d68eeae1199493904",
+    "crates/larp-gpu/src/copyback/readbacks.rs": "942bc42149d4a3796f5181f8f33dbce9e9d5ceab51940adb33904a5f77b2f750",
+    "crates/larp-gpu/src/copyback/readbacks/tests.rs": "3d4cc5c381b28cb3336cfe962b041213451f96593aa0ce380b821eb47a9e8601",
+    "crates/larp-gpu/src/descriptor.rs": "f9c72bd1ecdaf10555b04f70606cb081d61c36739f36e7d6ca72d1241367f587",
+    "crates/larp-gpu/src/descriptor/host.rs": "a4a630e598c346fe23abb8a2367974daf077d476cd62ef93ed10070e340569eb",
+    "crates/larp-gpu/src/descriptor/read_tests.rs": "f893441f9066d7f23749b44784c5ada1636129154ea5b46532d2f5584808ffa0",
+    "crates/larp-gpu/src/descriptor/stage.rs": "e1934fd3c33f15b947849880121c2b76a12fd82b4e7fcda2b89045360ece418b",
+    "crates/larp-gpu/src/device.rs": "767c8e40d8e21019f4ce4b7bc4eca5d78cdcaf1a8bb3c6d8229d88a834a64a1c",
+    "crates/larp-gpu/src/dlss.rs": "62b1f07797f6eb3b91a3f28e630d4060a7f3d4dcde16e068969cd76b4d297d2e",
+    "crates/larp-gpu/src/dlssfg.rs": "493bc24980d5e57a94afef76198ba576d5986599b57c9872bb0746a3c1a38949",
+    "crates/larp-gpu/src/draw.rs": "68ac86494950f3be9bca8bb5e8a8eda99b1b9565d09e77de570f6369e2937ec7",
+    "crates/larp-gpu/src/dxgi.rs": "bd4f2f64c7759588ce1a3ecf7ae5eced5c3c5c5b3806f33d96169ffd584a2a1b",
+    "crates/larp-gpu/src/fence.rs": "279686f2c9fd50d858c6d9e1ff51572067b9ef10e4c7c1cf639a770b1cb42246",
+    "crates/larp-gpu/src/ffx.rs": "3f0065ca08719a55eca479439ebbc0ef161dc717fba542e536632f8a72725eb9",
+    "crates/larp-gpu/src/fillclose.rs": "e17b9043471e6c13f9971b8552e8ed0211ec5b51e37c87adf0297d59df0bff1e",
+    "crates/larp-gpu/src/finals.rs": "abc63030e5c06ec5b63af1874fbe496d8135040c09355737895a8e651e9eb51b",
+    "crates/larp-gpu/src/formatviews.rs": "4df8bc8f96fab4b572e11a5c70ea6b1892029f9ab7116fba19664187034f1ecb",
+    "crates/larp-gpu/src/frame.rs": "02ea6986a35b047fd1fd7d7423ab5d29272f9a1b64b005207d7716921816a22d",
+    "crates/larp-gpu/src/framewaits.rs": "0085c66e5f4e2ed68005c599c12dff1988035032118df8cedd1572d479af78cf",
+    "crates/larp-gpu/src/fsr.rs": "1694fb8b669bb24b1863a72e8729f476455eac38a029577ffab099a2a908de37",
+    "crates/larp-gpu/src/fsrfg.rs": "830d1de0d31b60a7f204b434b4fbf816deaa2523f61423a797bced22f0cb4765",
+    "crates/larp-gpu/src/halves.rs": "5bfa6bd05832fe21124ad97e0ec2112d4ead4aef061c65d0e79a80559698656f",
+    "crates/larp-gpu/src/hdr.rs": "18b4a5ec8e0f5dd7ff73575d1e6c637e419be83670b83936ff2f9fa24d2420e2",
+    "crates/larp-gpu/src/heapfeed.rs": "19c0c9fe0e31cfeddc3e59d75ff52749b59df013d4fa97e1cc70637d79fe3567",
+    "crates/larp-gpu/src/heaps.rs": "181a23fffdafa4859ee0403da8c43e027515485867b28de6b4af6157d269672e",
+    "crates/larp-gpu/src/host.rs": "9e7733dddc9be0f1ed7399a7e154db537efa4156ee12e22d7ff3c344a3c6bad4",
+    "crates/larp-gpu/src/hostmem.rs": "d075d0924a5bce3788f6b3ef85d5e1fd8c6625b105cba20802a7d0c9aa23bf4a",
+    "crates/larp-gpu/src/hudless.rs": "e036a66c766feb32077366d8dbd168d68f3d34152e240996084cab145a99c04a",
+    "crates/larp-gpu/src/indirect.rs": "ecbbc2f83565c75e7ebf083edb2e3e09c3bf1a3d56e5f231209e9ba31e17265c",
+    "crates/larp-gpu/src/lib.rs": "0501372daf6bbf1832b20669a93962173dacbada37dcf4ec1c396acf80f5683a",
+    "crates/larp-gpu/src/list.rs": "8e1fa116354a8e1f82b98a69bf66562cef9cdad2b6d88cfa27a8eac4cf38656a",
+    "crates/larp-gpu/src/made.rs": "8eb903b04274104fa3e66d2fe68dd7aea971dfccd759b8c2b67789f3f9b14935",
+    "crates/larp-gpu/src/memory.rs": "7a2685492549ac486c3d95da5b21daea4fa961eca03f5cd7f5153b8101577e78",
+    "crates/larp-gpu/src/mips.rs": "83f71e0d97a88b7e08eb020052ac374b23f8db88842bae4695553ed1128d8e34",
+    "crates/larp-gpu/src/object.rs": "e7934d150888839e369fa1e6fd07311c1f03981d2e7e12f4e06b1b29abf89fbc",
+    "crates/larp-gpu/src/overlay.rs": "bccff91acd829f916a5822e269fbe39658ffb011b012521ac610e7121471e72e",
+    "crates/larp-gpu/src/overlay/font.rs": "018f1ededb6b5fdaf02fdd269269cf78bbe259019d7e0d931fa50856a1199288",
+    "crates/larp-gpu/src/overlay/perf.rs": "ebbc5c5a631517c54627879eb5f2409e9ca6d61ca4938485208214e1c48717ce",
+    "crates/larp-gpu/src/pager.rs": "e7b6e47b2242ed9409130deca4ad097d8ebd0ca936c172bf0ddf52733cdfd04d",
+    "crates/larp-gpu/src/perf_flags.rs": "893adcbc63d8c4c078a00681ca369357341b341e65662649e0351d104b580285",
+    "crates/larp-gpu/src/pieces.rs": "19ef2db5d9bf8ecf5ec9a2fbdd04af67a9abd83a53af32b6e0cd042f7b8d65e8",
+    "crates/larp-gpu/src/pipeline.rs": "986d87f1ec16a80a823bcb608946bf4897573755dd4a9f0ad8d7b9d9404c58a1",
+    "crates/larp-gpu/src/pipeline/blobs.rs": "751bad16b893cb1bb43a6bfe03492f7cdc64e790c94817e96e160ab0ebdeea2f",
+    "crates/larp-gpu/src/pipeline/created.rs": "b9c5742aff9965694063314c8b1d7540d2d9b89e7852a59774f38f00927a233f",
+    "crates/larp-gpu/src/pipeline/host.rs": "ffffb3185d9035e0c62e99cf622aa2295ca9d11f41919b5ecddf1752156c6218",
+    "crates/larp-gpu/src/pipeline/make.rs": "63382caa344d10a817158299ef5e2a667df3e0136c498adb72580493dfbe9908",
+    "crates/larp-gpu/src/pix.rs": "aeb3ab0797d513d354e4a1e044c17c9957428d06e20d4ab8b03494da6352ec12",
+    "crates/larp-gpu/src/planes.rs": "b847e816fe93b39dd9fedbd543dd5d1e1fb4ed43c5eb1bc0ce285d8a78da79b3",
+    "crates/larp-gpu/src/poolheap.rs": "077a7aa23b422151bf78531d5a0c9ee48d644ab637131b14f1dbcfddd32cbad9",
+    "crates/larp-gpu/src/primitive.rs": "3a6206a81e0204e8f76638b970c23b3346cd8069135b32bfceeeb93b0a49b402",
+    "crates/larp-gpu/src/query.rs": "50d6845646bd4681448ad5ab18fec221c616c3a984be4b7612a98a1c49560b1f",
+    "crates/larp-gpu/src/queue.rs": "2611204309c487193a6c12cbc11a721e544594257789b6f4044e922a25518ace",
+    "crates/larp-gpu/src/queues.rs": "f288ce8a44ec72fe22b6e8249ce35ba51f76a7642050e3386db420336b838ef7",
+    "crates/larp-gpu/src/reflex.rs": "e7a9f981bf36e656b7e203a52c898f551f6fac479e1effc8c16c58b818205011",
+    "crates/larp-gpu/src/regions.rs": "c5c43a460b1994a57547901668964559ba0cb7b4712a128f1940261edd199844",
+    "crates/larp-gpu/src/resource.rs": "4af099e55dd1946e7536e5095c671c9ad7c5804f06d1ad3199e6f3ade40d9b89",
+    "crates/larp-gpu/src/root.rs": "febbc92c0811f594373f86c98ba19f70338837f6535505934b983d2aa3bbaefb",
+    "crates/larp-gpu/src/rootsize.rs": "826b24c28221d11411a113f7de992556fbe647d7f1bbcfbf72f9627b65262634",
+    "crates/larp-gpu/src/rt.rs": "ed9087de9f88cbefb54dec5a3c64444b895dbbdb7dc33a459c05c3abafcbbf00",
+    "crates/larp-gpu/src/safecopy.rs": "91660bcc68dfdaccc5f8f7228e46b4595e0c7763f6fd0687b7e84f5d0fc1d0a4",
+    "crates/larp-gpu/src/sampler.rs": "45d129d95c3ee6993256d8b7862d23ae92961fde85ba7dfa2a5b168dfbc66967",
+    "crates/larp-gpu/src/shader_cache.rs": "db20dfa82bd9b2ff41c62ec2ca928b38e62583637fbba4e75881a3ffe5ace400",
+    "crates/larp-gpu/src/shader_manifest.rs": "14df3aeea4f4c2c399ef47ae2f259199e39f6914d220d54e057c36e15c65885f",
+    "crates/larp-gpu/src/shader_replace.rs": "790a6ff98b73c2cb78c707602ac873bba77a49268253f082727b7dd88eeb1c8a",
+    "crates/larp-gpu/src/shadow.rs": "cb7286068e1b19ae74aac9ecd4b945a25cfbaa3caf5c383ec4c2eb21dcc413f4",
+    "crates/larp-gpu/src/sharpen.rs": "67b991339030b357947f8daa74fcd5db7da8968fc22b662425e8806f1796f2ba",
+    "crates/larp-gpu/src/shows.rs": "2547e56158817c612d93c315e7c159f42f6e9f0b59114faa85f28f48526dafab",
+    "crates/larp-gpu/src/signature.rs": "9fb9ae8cca6ba9caee7f8b337601d6ebc5ec5ea0959cf8903301089e4dbf4ea6",
+    "crates/larp-gpu/src/slotfree.rs": "9938265275e5e3cea13b79caa2494eab1b00a29fdba13d5676e6e915aa38d35b",
+    "crates/larp-gpu/src/sparse.rs": "2f6ff0426655f81a21cd2de72fe72834b6ea976f641310ad6d5e88f7e1c03f8b",
+    "crates/larp-gpu/src/staging.rs": "ed3aec5283935e3dc344a7300dfae1409d736d064c98bfdf38340fa41eb1abf1",
+    "crates/larp-gpu/src/stall.rs": "9d23daf15754a091b06d9eea79ba341cc86e6ef2511547820fd7470a54744174",
+    "crates/larp-gpu/src/streamed.rs": "a0dbbaade57cae9de19f7fcc14bc5b014530a48fbe173fa531b548caf4c8c48b",
+    "crates/larp-gpu/src/submitzones.rs": "68f06e846db9c256986e395cd9ff6e64df84a9bee3706fd821fbeefc036f63c1",
+    "crates/larp-gpu/src/tablefill.rs": "50805d34f31360fcd6508a27e108ee990321f7d8e31fcece60dc66b811ced171",
+    "crates/larp-gpu/src/texevents.rs": "985f0dc3789c61a9c7d592c0555055047f931717606da74a969be6b2697bf23f",
+    "crates/larp-gpu/src/texheap.rs": "f70619e04ae3620a6f993fc891298754b8d4281233211f05a163ce73838a0ff1",
+    "crates/larp-gpu/src/texture.rs": "234fa77a294fe60648e7208e1f28b9ed2671a5d53647bd836beaa6bbc0785b90",
+    "crates/larp-gpu/src/titleviews.rs": "698b5e3df4206a15abae751bedec1c7c0b7cfb51d2ee36aa0a5fda26487dbe0c",
+    "crates/larp-gpu/src/vmcalls.rs": "e69be0415f9895c14e234312b6e860bb679900905a8a56bdb827da2b6276d873",
+    "crates/larp-gpu/src/watch.rs": "0beb8b7c95ee9f40e725b9e31b8e66642284d7522cec5c56d04f7bed02f269b5",
+    "crates/larp-gpu/src/wcdemand.rs": "f6e95433fe83b073994fb90a4806bd25879fe1945aab7313c504f5a8fc7f5ad9",
+    "crates/larp-gpu/src/wcheap.rs": "3ba1d29d7a8ac959251e86acc3df2047b3cc4deb10879e4ed09cae3be05358be",
+    "crates/larp-gpu/src/xefg.rs": "b774cda3ac2500fa09ca53c070382957fea69ba8303a912b3751ba227f061887",
+    "crates/larp-pipeline/src/cache.rs": "058e4f30b8822fd59bb9f974dd5b2ec25d6f9767de716ba11991ad5decad7faf",
+    "crates/larp-pipeline/src/lib.rs": "b347114effbe6e8f18ca0f5d03f6dc8b7410aa91916cedd7c39e5e1d3eb01541",
+    "crates/larp-shader/build.rs": "d5c74139272f190e6a7bd0d1f60e566c441d005e1b811675bcb9a02fb30e49d5",
+    "crates/larp-shader/src/bvh.rs": "c462336c9d217fb9b7dbdce838a77af6d0a4cbbc8ab936915a970b5c9e6ba566",
+    "crates/larp-shader/src/dxbc.rs": "ca7b0258c048fa96b966d2aee20ae77e1259b685ac5b94eba2666984235eb357",
+    "crates/larp-shader/src/dxil.rs": "f7dca714435bc40f71190644a7ff9a2458a7a497e8626acb28fde17e6bf8fa99",
+    "crates/larp-shader/src/emit/alike.rs": "1b022093415891eab810922f1cd73d84631dc7db8304d62cd01d906f8de1a907",
+    "crates/larp-shader/src/emit/bitcode.rs": "2bbb5e0a828f4bcad9be6d3f4995746b5da527f1dab72782abdc94b5d5cd2e80",
+    "crates/larp-shader/src/emit/bitcode/opt.rs": "54fbdb4ef49b4fe28538f06f4b6479aa2b63d7f4757e28af3662e14f0ed34f30",
+    "crates/larp-shader/src/emit/bitcode/pairs.rs": "14a6352a77624096f2bab3427fd818dba3cc561e54d6ada8892ff4fde71db63a",
+    "crates/larp-shader/src/emit/buffer_tests.rs": "d4ee17c30032bf5d89211146c98db86d4f179227e31769466d5d106a68926bc0",
+    "crates/larp-shader/src/emit/by_hash.rs": "ecb6d61c15100074951887b05969aebcb5daf9941077106235c21c8475be70fd",
+    "crates/larp-shader/src/emit/by_hash/alike.rs": "57faf14430db0fef8ddb8e1e8d8fbbf1bad12c4705c50a0be5831e97142ba526",
+    "crates/larp-shader/src/emit/by_hash/batched_lane_reads.rs": "8637f3f9bfaac4cb29747c1ef38588033c1bbe92f1a965a85219e587c6b992d4",
+    "crates/larp-shader/src/emit/by_hash/chosen_samplers.rs": "66a1ea077d894733ffe8c95dbb1313abcf1daea86553d2caa59745ba2ea86799",
+    "crates/larp-shader/src/emit/by_hash/code.rs": "6269a45c6720ed3a6b58ea7ed9ec05552cb95592fea661c90a36048a3cd108bd",
+    "crates/larp-shader/src/emit/by_hash/counted_views.rs": "b8583e5c3a693aacf48aa7dc129311ca1b23f319a7c25616e4f6727274fc3276",
+    "crates/larp-shader/src/emit/by_hash/defrag_scan.rs": "28185078caf428277637975be68ede0ca2cd0e1d001a543ffb7f32e3e3239b21",
+    "crates/larp-shader/src/emit/by_hash/exchanged_adds.rs": "366c141e3643eda7e2a849dc43b3195172f71a8e4271fb204e503e430defddc9",
+    "crates/larp-shader/src/emit/by_hash/half_wave_lds.rs": "c5603fd8ec61210f8a81defa7ef2ec6d26b434c07b0f1dadf9c7e4feac2d2ae3",
+    "crates/larp-shader/src/emit/by_hash/idle_lds_reads.rs": "ee4115657059a899c35823b46c5717a74bdb83ae9b47b3e1a1750c175691f051",
+    "crates/larp-shader/src/emit/by_hash/ordered_views.rs": "a1d58bd972782eb09d9b9a4bbfad731ccc675b8f2f38c1d6d69e9ba46e228621",
+    "crates/larp-shader/src/emit/by_hash/own_barriers.rs": "7dc85db908665fc382fe6af4214cd8f079cfe5a867b0bd3fe82651225301d3d5",
+    "crates/larp-shader/src/emit/by_hash/rules.rs": "89f13ff2436cc2f7ad4517a3979a83ccb0049c8bb091e7ab94d6bf1e8cbd30cc",
+    "crates/larp-shader/src/emit/by_hash/stripped_gone.rs": "d9b92ba3cda44d05e7b1278d3172c074328a47a4e86b68a10beb74b06b641c91",
+    "crates/larp-shader/src/emit/by_hash/whole.rs": "f418767d9ab98ec8263720c9a4ec08dab53f20e4c1f914ef8249a7f1497a4bf0",
+    "crates/larp-shader/src/emit/container.rs": "18a891872e46c6ace229bcf54daf1f0382aea738829fb547431c63d085457626",
+    "crates/larp-shader/src/emit/counted.rs": "a30c91ec0d77d9a502b535764f1193aa02c7c7a4814223eb6ab4b07414b3b52c",
+    "crates/larp-shader/src/emit/halves.rs": "bab21b03e61a164a55735d0e576c3952eda968158037447cdca6796f4cd1300f",
+    "crates/larp-shader/src/emit/host.rs": "425ee84fdd20d6be38ef8e42f4f8171a181bb8d908eb01dfc30cec43e9206eb1",
+    "crates/larp-shader/src/emit/intersect.rs": "d8d276b89321c7cb56f266572ce19c2a5a5ebef7cc0d2fdfeeb39b3aadbce24b",
+    "crates/larp-shader/src/emit/key.rs": "80243cb778c678d02ea26fb618b8f0d52ea57288d7b88b80cbac73dc47c51657",
+    "crates/larp-shader/src/emit/lower.rs": "3f25315eb772182f4cc97a12751b66fb9952dd09597c79072bb6534742fed611",
+    "crates/larp-shader/src/emit/made.rs": "d0b54aa8c531c17e5e780ac82f5b15ad44bf46a6f4c94d2ca92b8c4a1f0e69c8",
+    "crates/larp-shader/src/emit/mod.rs": "640e0c7c37673d9607d9254dcb48700c51f13d228d04ce7a3fa1c209695a18d7",
+    "crates/larp-shader/src/emit/own_bits.rs": "2391995a1b914e3dac61cef9aa0e8f8dea14e181b01f6b72bb17351a15ddcbaf",
+    "crates/larp-shader/src/emit/rayquery.rs": "a2679458ff55b786e2748f251901868dc941b46eddfafe3298de6713c08bcf58",
+    "crates/larp-shader/src/emit/rect.rs": "888a2f64470d587ea6cc06fe1e15022d53f81080b08b39bc807a505f9a6b7dbf",
+    "crates/larp-shader/src/emit/sampler.rs": "0870838b416ec5423a311f4c676fe24e7cb190b19937b0927e8e6008b0a4622d",
+    "crates/larp-shader/src/emit/shader.rs": "7d4aecd0468efd657f8dfaff1661de0ae95642f8c761e5b2f071dad01acbbad4",
+    "crates/larp-shader/src/emit/sites.rs": "bf20f0ac62858eea7b3733bbcc008e7d0dc96ff069d72f15d6c5f2bbfa3f38e0",
+    "crates/larp-shader/src/emit/sites/table.rs": "3deaa9a9bdd0274a26206b86260e2272ae6980823dd919786d14349db12d06d0",
+    "crates/larp-shader/src/emit/threading.rs": "d1c182dd8cc8ebe596223c12414c27be6bfb3adc1ec04304e3a47b2429e7b0d9",
+    "crates/larp-shader/src/emit/validator.rs": "9d05854196e3a264e3743828d8a51489a4753d7d54f2d95d11bddcb41d92e064",
+    "crates/larp-shader/src/emit/wave.rs": "cd3973f53e61982ec258427be30b457883a0c2b87ff5a43d34909ef3cf7a8e69",
+    "crates/larp-shader/src/gfx10/fields.rs": "bfe64a2da043fa58df58c70c4cab108e053b1d6433133dc8fb2f006525692b1a",
+    "crates/larp-shader/src/gfx10/mod.rs": "519483e2696d0675fbb0fef0b9a535e90692b36c4a79f00dbd9a21f6c39747cc",
+    "crates/larp-shader/src/gfx10/opcodes.rs": "bafdec92de608b7e9c1d0ebc783a6b92fe0686db70cb6f05621285ea20250531",
+    "crates/larp-shader/src/gfx10/sp3.rs": "f71961b51f8194fd0880c7445ec7e829a5d0a46c3ab779d781d93338e9c9d50a",
+    "crates/larp-shader/src/io.rs": "422c867fe0d317cbc803bf05c17a0c7d4491fffdaec735cf19a02282dfe11ecb",
+    "crates/larp-shader/src/ir.rs": "6d09bd41e907e60579236f54d812fed8c2f2c6f7b066f98a9620dc01d7406251",
+    "crates/larp-shader/src/lib.rs": "156d056ffb7f1963e9442a4bf89fd155b3b46b528f654743c90e7e99b36f8b32",
+    "crates/larp-shader/src/native.rs": "d43e4a2012f1395b822bdc38fc7f897396bf4830ee126b25011d8a94181872bf",
+    "crates/larp-shader/src/resource.rs": "1af1fb5fba5d41e6b81a66f1466e99e9c5a314a77fe0baa9d15b8ff8efff8a81",
+    "crates/larp-shader/src/spill.rs": "b9cf720759fc79f140f0c19636d495c216645b3ba3ee19cf7e13bf217d648676",
+    "crates/larp-shader/src/structure.rs": "34bd1941831df7f9b10fd52b8be18f57430973c6a7657ba2a1319d11679b9be8",
+    "crates/larp-shader/src_hash.rs": "a551e7f324776ad9a815f14569db5a1cd24ffc06859718e53ea758b5ad630393",
+    "crates/larp-shader/tests/gfx10_decode.rs": "dc406ecb4e30e6a80953f6db6287831f42fb804388f0d1075cab2caf45d9314b",
+    "crates/larp-tracy/src/lib.rs": "3b1b8f9c5c2119254f95f6f95a06833ecc068c06bc5e84b8cc19f5d68f1bab5c"
+  },
+  "report_sha256": "b85e758806ded439be575fd917ad9e8b9e5066baf4876c57b569ff9d8fdbc1f1",
+  "review": {
+    "verdict": "APPROVED",
+    "summary": "M02 covers the requested memory topics with source-backed observations and measurement candidates. The worktree contains only the untracked report; application source is unchanged. Upstream history and sampled lifetime, allocation, and host-copy claims check out. The report does not claim unmeasured performance gains.",
+    "findings": []
+  },
+  "models": {
+    "author_model": "opus",
+    "author_effort": "medium",
+    "review_model": "gpt-6-sol",
+    "review_effort": "medium",
+    "context_budget": 6000
+  },
+  "attempts": 4,
+  "author_head_original": "4be72ec688f370c48c1546a5ad3b1145f6a213bc",
+  "reviewed_at": "2026-12-09T16:34:19.637941+00:00"
+}
