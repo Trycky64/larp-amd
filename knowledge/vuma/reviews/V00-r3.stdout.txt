@@ -1,0 +1,14 @@
+{
+ "verdict": "CHANGES_REQUESTED",
+ "summary": "The deterministic script reproduces the reported baseline counts and medians, and the repository and upstream comparison claims are supported. One log claim is contradicted by a memory-related warning in play.log.",
+ "findings": [
+  {
+   "severity": "medium",
+   "path": "knowledge/vuma/V00.md",
+   "line": 26,
+   "description": "The report says “No memory-related warning appears in the log,” but play.log contains a WARN at 00:09:17: “memory the GPU owns: windows of title memory already over a buffer when it was taken.”",
+   "fix": "Remove the claim or qualify it to identify which memory-warning categories were checked and acknowledge this warning."
+  }
+ ]
+}
+VERDICT CHANGES_REQUESTED (V00-r3)

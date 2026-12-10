@@ -1,0 +1,624 @@
+started 2026-12-10T23:49:34.664630+00:00
+exit 0
+--- stdout ---
+{"verdict":"CHANGES_REQUESTED","summary":"V00 has material benchmark-count and median errors, so its evidence does not support approval. The repository and M03 status claims are consistent with the checkout; the review wrapper’s core failure handling is also present.","findings":[{"severity":"high","path":"knowledge/vuma/V00.md","line":21,"description":"The log has 313 in-game FPS records, not 296. Re-parsing the INFO records yields a 47.2 ms median frame time and 14.7 ms median GPU time, not 47.9 ms and 15.0 ms. The report’s 20.9 FPS is also not the median FPS record (21.2); it is approximately 1000 / 47.9. The 5.0 ms preparing and 0.1 ms / 0.3 MB copy medians match. The reported draws/frame median and maximum need recalculation against all 313 records as well.","fix":"Recompute all FPS-record statistics from the 313 log lines using a stated median convention, and distinguish median reported FPS from 1000 divided by median frame time."},{"severity":"high","path":"knowledge/vuma/V00.md","line":26,"description":"The claimed 302 windows, 20 longest intervals above 400 ms, and 13/20 pipeline-wait attribution do not match the log. It contains 313 present-interval records overall and 25 above 400 ms. Pipeline waits are logged as structured tracing fields (`ms=…`), not `ms=…` in the literal text; 16 wait records sum to 15,689 ms, but they begin at 23:55:41, before the report’s stated 23:54:05 filtered-window boundary. Thus the claimed 13/20 overlap and the seven unexplained spikes are not established by the evidence as written.","fix":"Define the exact time/window filter, parse ANSI-stripped tracing fields, and provide reproducible counts linking each qualifying present spike to nearby wait records. Correct the counts and avoid attributing wait records to a spike solely because durations are similar."},{"severity":"medium","path":"knowledge/vuma/V00.md","line":29,"description":"H1 is labeled as a hypothesis, but it restates the unsupported 13/20 and seven-spike counts as its premise. The classification of the median frame as GPU-bound in H2 also is not demonstrated by the supplied counters; the same line reports a 14.7 ms GPU measurement against a 47.2 ms frame median, which the report itself says may not cover the whole frame.","fix":"Keep these as open hypotheses without embedding unverified counts or declaring GPU-bound status; describe the needed measurement to test them."},{"severity":"low","path":"tools/vuma/review.py","line":42,"description":"The wrapper checks child exit status, requires an output file, and calls the shared validator before mapping the verdict to exit 0 only for APPROVED. However, the claim that it archives every review outcome is too broad: prompt/log are written before verdict validation, but metadata is written only after validation succeeds. Failure cases therefore have no metadata record.","fix":"Either narrow the documentation to say metadata is archived only for valid verdicts, or write failure metadata in the error paths as well."}]}
+
+--- stderr ---
+WARNING: This thread is configured to ask a human for approval. `codex exec` runs non-interactively and immediately rejects approval requests it receives.
+- To review requests yourself, run this turn from the TUI.
+- To change the thread's saved reviewer, pass `--config 'approvals_reviewer="auto_review"'` to `codex exec resume`.
+- To disable approval prompts for this and future turns, pass `--config 'approval_policy="never"'` to `codex exec resume`.
+OpenAI Codex v0.175.0
+--------
+workdir: C:\Users\qperr\larp-amd
+model: gpt-6-luna
+provider: openai
+approval: on-request
+sandbox: read-only
+reasoning effort: low
+reasoning summaries: none
+session id: 01a2625c-be28-7a31-b6af-96f2e5902620
+--------
+user
+You are an independent reviewer (read-only). Repository: C:\Users\qperr\larp-amd, branch optimization, HEAD 5bb872e4aa2b0c44d0408bd79a3129ae00252d1b.
+Unit under review: V00. Verify claims against exact source, git history and the files named below; do not trust the author.
+Check as applicable: functional correctness, memory coherence, CPU/GPU races, aliasing, barriers/fences, resource lifetime,
+deadlocks, performance and graphical regressions, measurement validity, and duplication of upstream (upstream/main) work.
+Do not modify files, do not run the game, do not commit. RAG (python tools/optimization/rag.py) is optional; source wins.
+Return APPROVED with zero findings only if the unit is correct and its claims are supported; otherwise CHANGES_REQUESTED
+with actionable findings (path and line when applicable; line 0 if none).
+
+--- Author context ---
+Unit V00 (simple): initial verification of the VUMA memory-optimization mission.
+Files to review: knowledge/vuma/V00.md (report), knowledge/vuma/STATE.md, tools/vuma/review.py (new review wrapper; check it waits for codex exit, validates schema, refuses failed/empty verdicts).
+Evidence to check: benchmarks/VUMA/baseline/play.log (strip ANSI escapes; parse lines "N fps, M ms/frame (P ms preparing: copies C ms X MB; G ms on the GPU; ...)" and "times between presents ... longest" and "waited for its pipeline in play ms="), benchmarks/VUMA/baseline/system.log, crates/larp-hle/src/modules/gameinput/script.rs:1-23, crates/larp-gpu/src/host.rs:13978-14095, git state (HEAD 5bb872e vs upstream/main 6b5c936).
+The installations under %LOCALAPPDATA% are outside the repo; you may read them if the sandbox allows, otherwise check only repo-verifiable claims and say so.
+Verify the numeric claims (medians, counts 13/20, 16 waits / 15.7 s) and that hypotheses are labelled as hypotheses. knowledge/missions/M03.json must be untouched and not presented as approved.
+
+hook: SessionStart
+hook: SessionStart Completed
+hook: UserPromptSubmit
+hook: UserPromptSubmit
+hook: UserPromptSubmit Completed
+hook: UserPromptSubmit Completed
+codex
+I’ll independently verify the report, its benchmark parsing, repository state and cited source ranges. I’ll also inspect the wrapper’s exit and schema handling; I won’t change files or run the game.
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_resume started
+mcp: context-mode/ctx_resume (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile -Command 'rtk git status --short --branch; git rev-parse HEAD; rtk git branch --show-current; rtk git log -1 --oneline --decorate; rtk git diff --stat 6b5c936a56d376f6b3d24225be9cd855eae73b5a..HEAD; Get-Content knowledge/vuma/V00.md; Get-Content knowledge/vuma/STATE.md; Get-Content tools/vuma/review.py' in C:\Users\qperr\larp-amd
+ succeeded in 310ms:
+* optimization...origin/optimization
+?? benchmarks/
+?? knowledge/missions/M03.json
+?? knowledge/vuma/
+?? tools/vuma/
+5bb872e4aa2b0c44d0408bd79a3129ae00252d1b
+optimization
+5bb872e (HEAD -> optimization, origin/optimization) mission M02: reviewed larp-gpu analysis
+ .agents/analysis-plan.json                         |   44 +
+ .agents/config.json                                |   35 +
+ .agents/review.schema.json                         |   58 ++
+ .gitignore                                         |   11 +
+ AGENTS.md                                          |   17 +
+ CLAUDE.md                                          |    3 +
+ PLAN.md                                            |    8 +
+ STATUS.md                                          |    8 +
+ knowledge/INDEX.md                                 |   13 +
+ knowledge/coverage.json                            | 1095 ++++++++++++++++++++
+ knowledge/decisions.jsonl                          |    0
+ knowledge/findings.jsonl                           |   37 +
+ knowledge/missions/M01.json                        |  386 +++++++
+ knowledge/missions/M02.json                        |  792 ++++++++++++++
+ knowledge/reviews/M01.json                         |  673 ++++++++++++
+ knowledge/reviews/M02.json                         |  984 ++++++++++++++++++
+ tools/optimization/README.md                       |   22 +
+ tools/optimization/build_embeddings_gpu.py         |  451 ++++++++
+ tools/optimization/expand_context.py               |  269 +++++
+ tools/optimization/mission.py                      |  327 ++++++
+ tools/optimization/rag.py                          |  209 ++++
+ tools/optimization/rag_core.py                     |  304 ++++++
+ tools/optimization/rag_memory.py                   |  138 +++
+ tools/optimization/rebuild_index.py                |  134 +++
+ .../optimization/requirements-embeddings.lock.txt  |  123 +++
+ tools/optimization/requirements-rocm.lock.txt      |   66 ++
+ tools/optimization/requirements.lock.txt           |   54 +
+ tools/optimization/scip_pb2.py                     |   97 ++
+ tools/optimization/search_code.py                  |  139 +++
+ tools/optimization/upstream.py                     |   82 ++
+ 30 files changed, 6579 insertions(+)
+# V00 �?" Initial verification (2026-12-11)
+
+## Repository
+- Branch `optimization`, HEAD `5bb872e` (mission M02). `upstream/main` = `6b5c936` (AMD 4.6.1 merge); `git rev-list --count HEAD..upstream/main` = 0 ��' no upstream optimization to duplicate at this date. `git diff 6b5c936 HEAD -- crates apps` is empty (application code = baseline).
+- Remotes: `origin` = Trycky64/larp-amd (fork), `upstream` = iceboerg00/larp-amd.
+- Untracked: `benchmarks/VUMA/baseline/{play.log,system.log}` (user baseline), `knowledge/missions/M03.json` (unfinished, **not approved**; kept untouched, not used as approved memory).
+
+## Tools
+- RAG (`rag.py status`): 497/497 files indexed, `source_index_current=true`, 0 changed paths, vector plan complete (38,145 unique embeddings). No refresh needed.
+- `mission.py doctor`: Claude/Codex CLI flags PASS. codex-cli 0.175.0, Claude Code 2.1.330.
+- Codex models present in `~/.codex/models_cache.json`: `gpt-6.2-sol` (Sol 6.2) and `gpt-6-luna` (Luna). Review mapping used: simple ��' `gpt-6-luna` low; standard/complex ��' `gpt-6.2-sol` medium; critical ��' `gpt-6.2-sol` high. No Astra / xhigh / max.
+- New `tools/vuma/review.py`: wraps `codex exec -s read-only --output-schema .agents/review.schema.json`, waits for process exit, validates with `mission.validate_review`, archives prompt/log/verdict in `knowledge/vuma/reviews/`, exit 1 on failed/invalid output (never treated as approval).
+
+## Installations
+- Original `%LOCALAPPDATA%\CNF-Larp-AMD`: `bin\larp.exe` SHA-256 `e7ab16ba�?�8324130` �?" not modified.
+- Experimental `%LOCALAPPDATA%\CNF-Larp-VUMA`: present (no `cache`, no `logs`, as expected); `bin\larp.exe` SHA-256 `d9c4064e�?�74f059e` = `target\diag\larp.exe`. Launcher not yet modified. `bin\launch.ps1:145` removes inherited `LARP_*`; default `gpu_debug='on'` (`LARP_D3D12_DRED=1`) in both installs.
+- Scripted gamepad input exists: `LARP_INPUT_SCRIPT` (`crates/larp-hle/src/modules/gameinput/script.rs:1-23`) ��' unattended in-game runs are possible.
+
+## Baseline log facts (`benchmarks/VUMA/baseline/play.log`, INFO level, 2026-12-08, 4.6.1 binary)
+Settings: 3840x2160 output, FSR quality, frame_rate 60, frame generation off, `gpu_debug=on` (DRED), `pipeline_hold=all`, shader_replace on.
+Parsed from the 296 in-game "fps" lines (�%�1000 draws/frame):
+- frame time median 47.9 ms (20.9 fps); "on the GPU" median 15.0 ms; "preparing" median 5.0 ms;
+- **copies median 0.1 ms / 0.3 MB per frame (max 0.4 MB); copy-back 0.0 MB** ��' steady-state RAM��"VRAM traffic is negligible;
+- draws/frame median 4,824 (max 13,214).
+- Memory lines: process private resident 10.9�?"11.7 GB; host copies of title memory 5.6�?"7.0 k objects / ~1.1 GB; objects waiting for a submission 1.0�?"3.3 k.
+- Present-interval windows after 23:54:05 (302 windows): 20 have a longest interval > 400 ms; 13 of them contain a `pipeline: a draw or dispatch waited for its pipeline in play ms=�?�` line whose duration nearly equals the spike (418�?"1459 ms; 16 such waits, 15.7 s in total). The other 7 (incl. the 1937 ms maximum at 23:59:54 and 1833 ms right after world load) have no logged cause at INFO level. No memory-related warning appears near any of them.
+
+## Initial assessment (hypotheses to test in V03, not conclusions)
+- H1: a large share of the 1 %/0.1 % lows comes from pipeline-creation waits in play (13/20 big spikes), not from memory transfers; the 7 unexplained spikes need DEBUG/Tracy data.
+- H2: the median frame is GPU-bound (user: 96 % GPU use); the "on the GPU" counter (15 ms) does not cover the whole frame �?" what it measures must be checked.
+- H3: VRAM near capacity (15.72 GB peak of 16 GB) may cause WDDM demotion to system memory; DEBUG log lines `card memory`/`video memory as the system counts it` (host.rs:13996-14095) will show budget and non-local use.
+- H4: `gpu_debug=on` (DRED breadcrumbs) has a GPU cost; it is a user option, kept identical in all comparisons.
+# VUMA �?" resumable state
+
+| Unit | Status | Review | Commit |
+|---|---|---|---|
+| V00 verification | review pending | �?" | �?" |
+| V01 Xbox memory model | todo | | |
+| V02 current implementation | todo | | |
+| V03 instrumentation + runs | todo | | |
+| V04�?"V06 optimizations | todo (only if V03 evidence justifies) | | |
+| V07 release validation | todo | | |
+
+Rules: never touch `%LOCALAPPDATA%\CNF-Larp-AMD`; M03 stays unapproved; reviews via `python tools/vuma/review.py UNIT --model �?� --effort �?� --context FILE` (exit 0 = approved).
+Last upstream check: 2026-12-11, upstream/main = 6b5c936 (0 ahead).
+"""Independent read-only Codex review of one VUMA work unit.
+
+usage: python tools/vuma/review.py UNIT --model gpt-6.2-sol --effort medium --context FILE
+
+Runs `codex exec` in a read-only sandbox, waits for the process to exit, validates the
+structured verdict with the same schema/validator as tools/optimization/mission.py and
+archives prompt, stdout/stderr and verdict under knowledge/vuma/reviews/. Exit code:
+0 approved, 2 changes requested, 1 failure (no usable verdict: never treated as approval).
+"""
+import argparse, json, subprocess, sys, datetime as dt
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools' / 'optimization'))
+from mission import SCHEMA, validate_review  # noqa: E402
+
+OUT = ROOT / 'knowledge' / 'vuma' / 'reviews'
+ALLOWED_MODELS = {'gpt-6.2-sol', 'gpt-6-luna'}
+ALLOWED_EFFORTS = {'low', 'medium', 'high'}
+
+PREAMBLE = """You are an independent reviewer (read-only). Repository: {root}, branch optimization, HEAD {head}.
+Unit under review: {unit}. Verify claims against exact source, git history and the files named below; do not trust the author.
+Check as applicable: functional correctness, memory coherence, CPU/GPU races, aliasing, barriers/fences, resource lifetime,
+deadlocks, performance and graphical regressions, measurement validity, and duplication of upstream (upstream/main) work.
+Do not modify files, do not run the game, do not commit. RAG (python tools/optimization/rag.py) is optional; source wins.
+Return APPROVED with zero findings only if the unit is correct and its claims are supported; otherwise CHANGES_REQUESTED
+with actionable findings (path and line when applicable; line 0 if none).
+
+--- Author context ---
+"""
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument('unit')
+    p.add_argument('--model', required=True)
+    p.add_argument('--effort', required=True)
+    p.add_argument('--context', required=True)
+    a = p.parse_args()
+    if a.model not in ALLOWED_MODELS or a.effort not in ALLOWED_EFFORTS:
+        sys.exit(f'refused model/effort {a.model}/{a.effort}')
+    ctx = Path(a.context).read_text(encoding='utf-8')
+    if not ctx.strip():
+        sys.exit('empty context: nothing to review')
+    head = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+    OUT.mkdir(parents=True, exist_ok=True)
+    n = 1
+    while (OUT / f'{a.unit}-r{n}.prompt.txt').exists():
+        n += 1
+    base = OUT / f'{a.unit}-r{n}'
+    prompt = PREAMBLE.format(root=ROOT, head=head, unit=a.unit) + ctx
+    Path(f'{base}.prompt.txt').write_text(prompt, encoding='utf-8')
+    target = Path(f'{base}.json')
+    cmd = ['codex', 'exec', '-m', a.model, '-c', f'model_reasoning_effort={a.effort}', '-s', 'read-only',
+           '--output-schema', str(SCHEMA), '-o', str(target), '-']
+    started = dt.datetime.now(dt.timezone.utc).isoformat()
+    r = subprocess.run(cmd, cwd=ROOT, input=prompt, capture_output=True, text=True, encoding='utf-8', errors='replace',
+                       shell=(sys.platform == 'win32'))
+    Path(f'{base}.log.txt').write_text(f'started {started}\nexit {r.returncode}\n--- stdout ---\n{r.stdout}\n--- stderr ---\n{r.stderr}',
+                                       encoding='utf-8')
+    if r.returncode != 0 or not target.exists():
+        print(f'REVIEW FAILED: exit {r.returncode}; see {base}.log.txt'); sys.exit(1)
+    try:
+        review = validate_review(json.loads(target.read_text(encoding='utf-8')))
+    except (ValueError, json.JSONDecodeError) as e:
+        print(f'REVIEW INVALID: {e}'); sys.exit(1)
+    meta = {'unit': a.unit, 'round': n, 'model': a.model, 'effort': a.effort, 'head': head, 'started': started,
+            'finished': dt.datetime.now(dt.timezone.utc).isoformat()}
+    Path(f'{base}.meta.json').write_text(json.dumps(meta, indent=1), encoding='utf-8')
+    print(json.dumps(review, indent=1, ensure_ascii=False))
+    print(f'VERDICT {review["verdict"]} ({base.name})')
+    sys.exit(0 if review['verdict'] == 'APPROVED' else 2)
+
+
+if __name__ == '__main__':
+    main()
+
+hook: PostToolUse
+hook: PostToolUse Completed
+codex
+The report and the three requested files are untracked in this checkout, while `knowledge/missions/M03.json` is present as untracked. I’m checking the benchmark arithmetic directly and confirming M03 has not been incorporated into published/approved memory.
+hook: PreToolUse
+hook: PreToolUse
+2026-12-10T23:49:51.051066Z ERROR codex_core::tools::router: error=Command blocked by PreToolUse hook: context-mode: 356393-byte file, over the one-read limit. Run mcp__context_mode__ctx_execute(language, code, file="C:\Users\qperr\larp-amd\benchmarks\VUMA\baseline\play.log") and print only the answer. Command: Get-Content benchmarks/VUMA/baseline/play.log -Raw; Get-Content benchmarks/VUMA/baseline/system.log -Raw; git remote -v; git rev-list --count HEAD..upstream/main; git diff -- crates apps; git diff -- knowledge/missions/M03.json; Get-Content .agents/review.schema.json; Select-String -Path tools/optimization/mission.py -Pattern 'def validate_review|SCHEMA' -Context 2,12
+hook: PreToolUse Completed
+hook: PreToolUse Blocked
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+codex
+The supplied report’s FPS-line count and high-spike count don’t match the log’s 313 parsed windows and 25 windows over 400 ms. I’m now isolating the timestamp interval described in the report and checking the wait-duration format before finalizing whether this is a parsing/counting issue or an incorrect claim.
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile -Command '$n=1; Get-Content knowledge/vuma/V00.md | ForEach-Object {"${n}: $_"; $n++}; $n=1; Get-Content tools/vuma/review.py | ForEach-Object {if($n -le 80){"${n}: $_"}; $n++}; Get-Content .agents/review.schema.json; Select-String -Path crates/larp-hle/src/modules/gameinput/script.rs -Pattern '"'.' | Select-Object -First 23; Get-Content crates/larp-gpu/src/host.rs | Select-Object -Skip 13977 -First 118" in C:\Users\qperr\larp-amd
+ succeeded in 300ms:
+1: # V00 �?" Initial verification (2026-12-11)
+2: 
+3: ## Repository
+4: - Branch `optimization`, HEAD `5bb872e` (mission M02). `upstream/main` = `6b5c936` (AMD 4.6.1 merge); `git rev-list --count HEAD..upstream/main` = 0 ��' no upstream optimization to duplicate at this date. `git diff 6b5c936 HEAD -- crates apps` is empty (application code = baseline).
+5: - Remotes: `origin` = Trycky64/larp-amd (fork), `upstream` = iceboerg00/larp-amd.
+6: - Untracked: `benchmarks/VUMA/baseline/{play.log,system.log}` (user baseline), `knowledge/missions/M03.json` (unfinished, **not approved**; kept untouched, not used as approved memory).
+7: 
+8: ## Tools
+9: - RAG (`rag.py status`): 497/497 files indexed, `source_index_current=true`, 0 changed paths, vector plan complete (38,145 unique embeddings). No refresh needed.
+10: - `mission.py doctor`: Claude/Codex CLI flags PASS. codex-cli 0.175.0, Claude Code 2.1.330.
+11: - Codex models present in `~/.codex/models_cache.json`: `gpt-6.2-sol` (Sol 6.2) and `gpt-6-luna` (Luna). Review mapping used: simple ��' `gpt-6-luna` low; standard/complex ��' `gpt-6.2-sol` medium; critical ��' `gpt-6.2-sol` high. No Astra / xhigh / max.
+12: - New `tools/vuma/review.py`: wraps `codex exec -s read-only --output-schema .agents/review.schema.json`, waits for process exit, validates with `mission.validate_review`, archives prompt/log/verdict in `knowledge/vuma/reviews/`, exit 1 on failed/invalid output (never treated as approval).
+13: 
+14: ## Installations
+15: - Original `%LOCALAPPDATA%\CNF-Larp-AMD`: `bin\larp.exe` SHA-256 `e7ab16ba�?�8324130` �?" not modified.
+16: - Experimental `%LOCALAPPDATA%\CNF-Larp-VUMA`: present (no `cache`, no `logs`, as expected); `bin\larp.exe` SHA-256 `d9c4064e�?�74f059e` = `target\diag\larp.exe`. Launcher not yet modified. `bin\launch.ps1:145` removes inherited `LARP_*`; default `gpu_debug='on'` (`LARP_D3D12_DRED=1`) in both installs.
+17: - Scripted gamepad input exists: `LARP_INPUT_SCRIPT` (`crates/larp-hle/src/modules/gameinput/script.rs:1-23`) ��' unattended in-game runs are possible.
+18: 
+19: ## Baseline log facts (`benchmarks/VUMA/baseline/play.log`, INFO level, 2026-12-08, 4.6.1 binary)
+20: Settings: 3840x2160 output, FSR quality, frame_rate 60, frame generation off, `gpu_debug=on` (DRED), `pipeline_hold=all`, shader_replace on.
+21: Parsed from the 296 in-game "fps" lines (�%�1000 draws/frame):
+22: - frame time median 47.9 ms (20.9 fps); "on the GPU" median 15.0 ms; "preparing" median 5.0 ms;
+23: - **copies median 0.1 ms / 0.3 MB per frame (max 0.4 MB); copy-back 0.0 MB** ��' steady-state RAM��"VRAM traffic is negligible;
+24: - draws/frame median 4,824 (max 13,214).
+25: - Memory lines: process private resident 10.9�?"11.7 GB; host copies of title memory 5.6�?"7.0 k objects / ~1.1 GB; objects waiting for a submission 1.0�?"3.3 k.
+26: - Present-interval windows after 23:54:05 (302 windows): 20 have a longest interval > 400 ms; 13 of them contain a `pipeline: a draw or dispatch waited for its pipeline in play ms=�?�` line whose duration nearly equals the spike (418�?"1459 ms; 16 such waits, 15.7 s in total). The other 7 (incl. the 1937 ms maximum at 23:59:54 and 1833 ms right after world load) have no logged cause at INFO level. No memory-related warning appears near any of them.
+27: 
+28: ## Initial assessment (hypotheses to test in V03, not conclusions)
+29: - H1: a large share of the 1 %/0.1 % lows comes from pipeline-creation waits in play (13/20 big spikes), not from memory transfers; the 7 unexplained spikes need DEBUG/Tracy data.
+30: - H2: the median frame is GPU-bound (user: 96 % GPU use); the "on the GPU" counter (15 ms) does not cover the whole frame �?" what it measures must be checked.
+31: - H3: VRAM near capacity (15.72 GB peak of 16 GB) may cause WDDM demotion to system memory; DEBUG log lines `card memory`/`video memory as the system counts it` (host.rs:13996-14095) will show budget and non-local use.
+32: - H4: `gpu_debug=on` (DRED breadcrumbs) has a GPU cost; it is a user option, kept identical in all comparisons.
+1: """Independent read-only Codex review of one VUMA work unit.
+2: 
+3: usage: python tools/vuma/review.py UNIT --model gpt-6.2-sol --effort medium --context FILE
+4: 
+5: Runs `codex exec` in a read-only sandbox, waits for the process to exit, validates the
+6: structured verdict with the same schema/validator as tools/optimization/mission.py and
+7: archives prompt, stdout/stderr and verdict under knowledge/vuma/reviews/. Exit code:
+8: 0 approved, 2 changes requested, 1 failure (no usable verdict: never treated as approval).
+9: """
+10: import argparse, json, subprocess, sys, datetime as dt
+11: from pathlib import Path
+12: 
+13: ROOT = Path(__file__).resolve().parents[2]
+14: sys.path.insert(0, str(ROOT / 'tools' / 'optimization'))
+15: from mission import SCHEMA, validate_review  # noqa: E402
+16: 
+17: OUT = ROOT / 'knowledge' / 'vuma' / 'reviews'
+18: ALLOWED_MODELS = {'gpt-6.2-sol', 'gpt-6-luna'}
+19: ALLOWED_EFFORTS = {'low', 'medium', 'high'}
+20: 
+21: PREAMBLE = """You are an independent reviewer (read-only). Repository: {root}, branch optimization, HEAD {head}.
+22: Unit under review: {unit}. Verify claims against exact source, git history and the files named below; do not trust the author.
+23: Check as applicable: functional correctness, memory coherence, CPU/GPU races, aliasing, barriers/fences, resource lifetime,
+24: deadlocks, performance and graphical regressions, measurement validity, and duplication of upstream (upstream/main) work.
+25: Do not modify files, do not run the game, do not commit. RAG (python tools/optimization/rag.py) is optional; source wins.
+26: Return APPROVED with zero findings only if the unit is correct and its claims are supported; otherwise CHANGES_REQUESTED
+27: with actionable findings (path and line when applicable; line 0 if none).
+28: 
+29: --- Author context ---
+30: """
+31: 
+32: 
+33: def main():
+34:     p = argparse.ArgumentParser()
+35:     p.add_argument('unit')
+36:     p.add_argument('--model', required=True)
+37:     p.add_argument('--effort', required=True)
+38:     p.add_argument('--context', required=True)
+39:     a = p.parse_args()
+40:     if a.model not in ALLOWED_MODELS or a.effort not in ALLOWED_EFFORTS:
+41:         sys.exit(f'refused model/effort {a.model}/{a.effort}')
+42:     ctx = Path(a.context).read_text(encoding='utf-8')
+43:     if not ctx.strip():
+44:         sys.exit('empty context: nothing to review')
+45:     head = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+46:     OUT.mkdir(parents=True, exist_ok=True)
+47:     n = 1
+48:     while (OUT / f'{a.unit}-r{n}.prompt.txt').exists():
+49:         n += 1
+50:     base = OUT / f'{a.unit}-r{n}'
+51:     prompt = PREAMBLE.format(root=ROOT, head=head, unit=a.unit) + ctx
+52:     Path(f'{base}.prompt.txt').write_text(prompt, encoding='utf-8')
+53:     target = Path(f'{base}.json')
+54:     cmd = ['codex', 'exec', '-m', a.model, '-c', f'model_reasoning_effort={a.effort}', '-s', 'read-only',
+55:            '--output-schema', str(SCHEMA), '-o', str(target), '-']
+56:     started = dt.datetime.now(dt.timezone.utc).isoformat()
+57:     r = subprocess.run(cmd, cwd=ROOT, input=prompt, capture_output=True, text=True, encoding='utf-8', errors='replace',
+58:                        shell=(sys.platform == 'win32'))
+59:     Path(f'{base}.log.txt').write_text(f'started {started}\nexit {r.returncode}\n--- stdout ---\n{r.stdout}\n--- stderr ---\n{r.stderr}',
+60:                                        encoding='utf-8')
+61:     if r.returncode != 0 or not target.exists():
+62:         print(f'REVIEW FAILED: exit {r.returncode}; see {base}.log.txt'); sys.exit(1)
+63:     try:
+64:         review = validate_review(json.loads(target.read_text(encoding='utf-8')))
+65:     except (ValueError, json.JSONDecodeError) as e:
+66:         print(f'REVIEW INVALID: {e}'); sys.exit(1)
+67:     meta = {'unit': a.unit, 'round': n, 'model': a.model, 'effort': a.effort, 'head': head, 'started': started,
+68:             'finished': dt.datetime.now(dt.timezone.utc).isoformat()}
+69:     Path(f'{base}.meta.json').write_text(json.dumps(meta, indent=1), encoding='utf-8')
+70:     print(json.dumps(review, indent=1, ensure_ascii=False))
+71:     print(f'VERDICT {review["verdict"]} ({base.name})')
+72:     sys.exit(0 if review['verdict'] == 'APPROVED' else 2)
+73: 
+74: 
+75: if __name__ == '__main__':
+76:     main()
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "APPROVED",
+        "CHANGES_REQUESTED"
+      ]
+    },
+    "summary": {
+      "type": "string"
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "severity": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "description": {
+            "type": "string"
+          },
+          "fix": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "severity",
+          "path",
+          "line",
+          "description",
+          "fix"
+        ]
+      }
+    }
+  },
+  "required": [
+    "verdict",
+    "summary",
+    "findings"
+  ]
+}
+
+crates\larp-hle\src\modules\gameinput\script.rs:1://! Scripted gamepad input, `LARP_INPUT_SCRIPT=<path>`: timed steps 
+that
+crates\larp-hle\src\modules\gameinput\script.rs:2://! press host pad slot 0's buttons, sticks and triggers, for runs 
+nobody
+crates\larp-hle\src\modules\gameinput\script.rs:3://! plays. Slot 0 is then always connected: the script's state on 
+top of the
+crates\larp-hle\src\modules\gameinput\script.rs:4://! host pad there (buttons added, a stick or trigger the script 
+sets taking
+crates\larp-hle\src\modules\gameinput\script.rs:5://! its value), or the script's alone with none there. The steps run 
+in the
+crates\larp-hle\src\modules\gameinput\script.rs:6://! poll thread, so a reading is made per change of the merged state.
+crates\larp-hle\src\modules\gameinput\script.rs:7://!
+crates\larp-hle\src\modules\gameinput\script.rs:8://! One step a line, `#` starts a comment:
+crates\larp-hle\src\modules\gameinput\script.rs:9://!
+crates\larp-hle\src\modules\gameinput\script.rs:10://! ```text
+crates\larp-hle\src\modules\gameinput\script.rs:11://! <when> <what>
+crates\larp-hle\src\modules\gameinput\script.rs:12://! <when>: <seconds>s since the process started | f<frame> (frames 
+begun)
+crates\larp-hle\src\modules\gameinput\script.rs:13://! <what>: press <button> [<ms>]   down, held <ms> (150), up
+crates\larp-hle\src\modules\gameinput\script.rs:14://!         down <button> | up <button>
+crates\larp-hle\src\modules\gameinput\script.rs:15://!         stick <l|r> <x> <y>     -1 to 1, up positive; held 
+until the
+crates\larp-hle\src\modules\gameinput\script.rs:16://!                                 next; 0 0 hands it back to the 
+host
+crates\larp-hle\src\modules\gameinput\script.rs:17://!         trigger <l|r> <v>       0 to 1; 0 hands it back to the 
+host
+crates\larp-hle\src\modules\gameinput\script.rs:18://! ```
+crates\larp-hle\src\modules\gameinput\script.rs:19://!
+crates\larp-hle\src\modules\gameinput\script.rs:20://! Buttons: A, B, X, Y, MENU, VIEW, UP, DOWN, LEFT, RIGHT, 
+LEFT_SHOULDER,
+crates\larp-hle\src\modules\gameinput\script.rs:21://! RIGHT_SHOULDER, LEFT_STICK, RIGHT_STICK (any case). Each step 
+happens
+crates\larp-hle\src\modules\gameinput\script.rs:22://! once, at the first poll at or after its moment; steps due at 
+the same
+crates\larp-hle\src\modules\gameinput\script.rs:23://! poll happen in file order. A bad line refuses the whole script.
+impl Host {
+    /// The card's memory as the system accounts it to this process, in
+    /// bytes: the budget and the use of the card's own memory, then of the
+    /// PC's memory shared with the card (where the system moves what does
+    /// not fit on the card).
+    pub(crate) fn video_memory(&self) -> Option<[u64; 4]> {
+        let adapter = self.adapter.as_ref()?;
+        let mut own = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+        let mut shared = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+        // SAFETY: plain queries that fill our structures.
+        unsafe {
+            adapter
+                .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut own)
+                .ok()?;
+            adapter
+                .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &mut shared)
+                .ok()?;
+        }
+        // The card's budget moved by 256 MB or more since the last look:
+        // said at once, with what was in use at the last look, so the log
+        // has the moment. (It fell from 11,242 MB to some 10,300 MB with
+        // the first world frame in seven runs, and the memory line,
+        // seconds later, was the first to show it. We reserve nothing
+        // and make the swap chain once, at the start.)
+        static LAST: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+        let now = [own.Budget, own.CurrentUsage, shared.CurrentUsage];
+        let last = [0, 1, 2].map(|i| LAST[i].swap(now[i], Ordering::Relaxed));
+        if last[0] != 0 && last[0].abs_diff(own.Budget) >= (256u64 << 20) {
+            tracing::debug!(
+                "card memory: the system changed its budget from {} MB to {} MB (frame {}); at the last look {} MB of \
+                 the card's and {} MB of the PC's shared memory were in use",
+                last[0] >> 20,
+                own.Budget >> 20,
+                crate::frame::current(),
+                last[1] >> 20,
+                last[2] >> 20
+            );
+            self.log_video_memory("right after that change");
+        }
+        Some([own.Budget, own.CurrentUsage, shared.Budget, shared.CurrentUsage])
+    }
+
+    /// The host adapter's dedicated video memory in bytes (its physical
+    /// size), or 0 where it cannot be asked. Unlike [`Self::video_memory`]'s
+    /// budget this does not move with other processes or `--card-budget`.
+    pub(crate) fn adapter_memory(&self) -> u64 {
+        self.adapter
+            .as_ref()
+            .and_then(|a| unsafe { a.GetDesc1() }.ok())
+            .map_or(0, |d| d.DedicatedVideoMemory as u64)
+    }
+
+    /// Whether the host GPU adapter is an AMD GPU (`VendorId == 0x1002`).
+    pub(crate) fn is_amd(&self) -> bool {
+        self.adapter
+            .as_ref()
+            .and_then(|a| unsafe { a.GetDesc1() }.ok())
+            .is_some_and(|d| d.VendorId == 0x1002)
+    }
+
+    /// The host adapter's PCI vendor and device id, if the adapter can say.
+    pub(crate) fn adapter_ids(&self) -> Option<(u32, u32)> {
+        self.adapter
+            .as_ref()
+            .and_then(|a| unsafe { a.GetDesc1() }.ok())
+            .map(|d| (d.VendorId, d.DeviceId))
+    }
+
+    /// The host adapter's name as the driver gives it (for the performance
+    /// panel); empty if the adapter cannot say.
+    pub(crate) fn adapter_name(&self) -> String {
+        self.adapter
+            .as_ref()
+            .and_then(|a| unsafe { a.GetDesc1() }.ok())
+            .map(|d| {
+                let end = d.Description.iter().position(|&c| c == 0).unwrap_or(d.Description.len());
+                String::from_utf16_lossy(&d.Description[..end]).trim().to_owned()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Both of the system's memory groups for this process, in bytes: for
+    /// the card's own memory and then for the PC's memory shared with the
+    /// card, the budget, the use, what could still be reserved and what
+    /// is reserved (the layer reserves none).
+    pub(crate) fn video_memory_groups(&self) -> Option<[[u64; 4]; 2]> {
+        let adapter = self.adapter.as_ref()?;
+        let mut own = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+        let mut shared = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+        // SAFETY: plain queries that fill our structures.
+        unsafe {
+            adapter
+                .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut own)
+                .ok()?;
+            adapter
+                .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &mut shared)
+                .ok()?;
+        }
+        let all = |m: &DXGI_QUERY_VIDEO_MEMORY_INFO| {
+            [m.Budget, m.CurrentUsage, m.AvailableForReservation, m.CurrentReservation]
+        };
+        Some([all(&own), all(&shared)])
+    }
+
+    /// Logs [`Self::video_memory_groups`], with `when` it is said.
+    pub(crate) fn log_video_memory(&self, when: &str) {
+        let Some([own, shared]) = self.video_memory_groups() else {
+            return;
+        };
+        tracing::debug!(
+            "video memory as the system counts it, {}: the card's own: budget {} MB, in use {} MB, {} MB could still be \
+             reserved, {} MB reserved; the PC's shared with the card: budget {} MB, in use {} MB, {} MB could still be \
+             reserved, {} MB reserved",
+            when,
+            own[0] >> 20,
+            own[1] >> 20,
+            own[2] >> 20,
+            own[3] >> 20,
+
+
+
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+codex
+{"verdict":"CHANGES_REQUESTED","summary":"V00 has material benchmark-count and median errors, so its evidence does not support approval. The repository and M03 status claims are consistent with the checkout; the review wrapper’s core failure handling is also present.","findings":[{"severity":"high","path":"knowledge/vuma/V00.md","line":21,"description":"The log has 313 in-game FPS records, not 296. Re-parsing the INFO records yields a 47.2 ms median frame time and 14.7 ms median GPU time, not 47.9 ms and 15.0 ms. The report’s 20.9 FPS is also not the median FPS record (21.2); it is approximately 1000 / 47.9. The 5.0 ms preparing and 0.1 ms / 0.3 MB copy medians match. The reported draws/frame median and maximum need recalculation against all 313 records as well.","fix":"Recompute all FPS-record statistics from the 313 log lines using a stated median convention, and distinguish median reported FPS from 1000 divided by median frame time."},{"severity":"high","path":"knowledge/vuma/V00.md","line":26,"description":"The claimed 302 windows, 20 longest intervals above 400 ms, and 13/20 pipeline-wait attribution do not match the log. It contains 313 present-interval records overall and 25 above 400 ms. Pipeline waits are logged as structured tracing fields (`ms=…`), not `ms=…` in the literal text; 16 wait records sum to 15,689 ms, but they begin at 23:55:41, before the report’s stated 23:54:05 filtered-window boundary. Thus the claimed 13/20 overlap and the seven unexplained spikes are not established by the evidence as written.","fix":"Define the exact time/window filter, parse ANSI-stripped tracing fields, and provide reproducible counts linking each qualifying present spike to nearby wait records. Correct the counts and avoid attributing wait records to a spike solely because durations are similar."},{"severity":"medium","path":"knowledge/vuma/V00.md","line":29,"description":"H1 is labeled as a hypothesis, but it restates the unsupported 13/20 and seven-spike counts as its premise. The classification of the median frame as GPU-bound in H2 also is not demonstrated by the supplied counters; the same line reports a 14.7 ms GPU measurement against a 47.2 ms frame median, which the report itself says may not cover the whole frame.","fix":"Keep these as open hypotheses without embedding unverified counts or declaring GPU-bound status; describe the needed measurement to test them."},{"severity":"low","path":"tools/vuma/review.py","line":42,"description":"The wrapper checks child exit status, requires an output file, and calls the shared validator before mapping the verdict to exit 0 only for APPROVED. However, the claim that it archives every review outcome is too broad: prompt/log are written before verdict validation, but metadata is written only after validation succeeds. Failure cases therefore have no metadata record.","fix":"Either narrow the documentation to say metadata is archived only for valid verdicts, or write failure metadata in the error paths as well."}]}
+hook: Stop
+hook: Stop
+hook: Stop Completed
+hook: Stop Completed
+tokens used
+91 136

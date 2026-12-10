@@ -1,0 +1,266 @@
+{
+ "log": "benchmarks/VUMA/baseline/play.log",
+ "fps_records_total": 313,
+ "world_draws_threshold": 1000,
+ "world_records": 296,
+ "first_world_record": "2026-12-08T23:54:10.236153",
+ "world": {
+  "fps": {
+   "n": 296,
+   "median": 20.9,
+   "mean": 21.0,
+   "min": 1.6,
+   "max": 33.6
+  },
+  "ms_frame": {
+   "n": 296,
+   "median": 47.85,
+   "mean": 52.56,
+   "min": 29.7,
+   "max": 612.5
+  },
+  "ms_preparing": {
+   "n": 296,
+   "median": 5.0,
+   "mean": 6.46,
+   "min": 2.2,
+   "max": 43.0
+  },
+  "ms_copies": {
+   "n": 296,
+   "median": 0.1,
+   "mean": 0.1,
+   "min": 0.0,
+   "max": 0.1
+  },
+  "mb_copies": {
+   "n": 296,
+   "median": 0.3,
+   "mean": 0.27,
+   "min": 0.2,
+   "max": 0.4
+  },
+  "ms_gpu": {
+   "n": 296,
+   "median": 15.0,
+   "mean": 14.18,
+   "min": 0.0,
+   "max": 28.5
+  },
+  "ms_copyback": {
+   "n": 296,
+   "median": 0.0,
+   "mean": 0.03,
+   "min": 0.0,
+   "max": 0.1
+  },
+  "mb_copyback": {
+   "n": 296,
+   "median": 0.0,
+   "mean": 0.0,
+   "min": 0.0,
+   "max": 0.0
+  },
+  "draws": {
+   "n": 296,
+   "median": 4823.5,
+   "mean": 5265.54,
+   "min": 1190.0,
+   "max": 13214.0
+  }
+ },
+ "world_windows": 301,
+ "frame_weighted_avg_fps": 21.43,
+ "spike_threshold_ms": 400.0,
+ "spike_windows": 19,
+ "spike_windows_with_pipeline_wait": 13,
+ "spikes": [
+  {
+   "end": "23:54:20",
+   "longest_ms": 996.9,
+   "p99_ms": 256.0,
+   "waits_in_window_ms": []
+  },
+  {
+   "end": "23:55:42",
+   "longest_ms": 945.4,
+   "p99_ms": 50.2,
+   "waits_in_window_ms": [
+    914
+   ]
+  },
+  {
+   "end": "23:59:02",
+   "longest_ms": 891.1,
+   "p99_ms": 93.2,
+   "waits_in_window_ms": []
+  },
+  {
+   "end": "23:59:49",
+   "longest_ms": 1499.7,
+   "p99_ms": 274.1,
+   "waits_in_window_ms": [
+    1459,
+    1457
+   ]
+  },
+  {
+   "end": "23:59:54",
+   "longest_ms": 1937.2,
+   "p99_ms": 181.9,
+   "waits_in_window_ms": []
+  },
+  {
+   "end": "00:00:41",
+   "longest_ms": 1167.9,
+   "p99_ms": 123.6,
+   "waits_in_window_ms": [
+    1114
+   ]
+  },
+  {
+   "end": "00:00:52",
+   "longest_ms": 1493.0,
+   "p99_ms": 87.7,
+   "waits_in_window_ms": [
+    1443,
+    1442
+   ]
+  },
+  {
+   "end": "00:01:28",
+   "longest_ms": 1113.0,
+   "p99_ms": 120.5,
+   "waits_in_window_ms": []
+  },
+  {
+   "end": "00:03:31",
+   "longest_ms": 995.5,
+   "p99_ms": 188.6,
+   "waits_in_window_ms": [
+    950
+   ]
+  },
+  {
+   "end": "00:11:48",
+   "longest_ms": 574.5,
+   "p99_ms": 61.5,
+   "waits_in_window_ms": [
+    545
+   ]
+  },
+  {
+   "end": "00:12:04",
+   "longest_ms": 644.9,
+   "p99_ms": 99.1,
+   "waits_in_window_ms": [
+    599
+   ]
+  },
+  {
+   "end": "00:12:56",
+   "longest_ms": 527.2,
+   "p99_ms": 175.8,
+   "waits_in_window_ms": []
+  },
+  {
+   "end": "00:13:22",
+   "longest_ms": 1408.0,
+   "p99_ms": 58.5,
+   "waits_in_window_ms": [
+    1363,
+    1365
+   ]
+  },
+  {
+   "end": "00:13:32",
+   "longest_ms": 732.0,
+   "p99_ms": 140.1,
+   "waits_in_window_ms": [
+    687
+   ]
+  },
+  {
+   "end": "00:14:34",
+   "longest_ms": 453.3,
+   "p99_ms": 67.8,
+   "waits_in_window_ms": [
+    418
+   ]
+  },
+  {
+   "end": "00:15:41",
+   "longest_ms": 621.0,
+   "p99_ms": 127.0,
+   "waits_in_window_ms": [
+    558
+   ]
+  },
+  {
+   "end": "00:15:52",
+   "longest_ms": 899.5,
+   "p99_ms": 91.9,
+   "waits_in_window_ms": [
+    865
+   ]
+  },
+  {
+   "end": "00:16:23",
+   "longest_ms": 581.9,
+   "p99_ms": 69.3,
+   "waits_in_window_ms": [
+    550
+   ]
+  },
+  {
+   "end": "00:17:55",
+   "longest_ms": 1377.8,
+   "p99_ms": 275.0,
+   "waits_in_window_ms": []
+  }
+ ],
+ "pipeline_waits": {
+  "count": 16,
+  "sum_ms": 15729,
+  "max_ms": 1459,
+  "first": "2026-12-08T23:55:41.587710"
+ },
+ "memory": {
+  "process_private_mb": {
+   "n": 27,
+   "median": 11115,
+   "mean": 10774.48,
+   "min": 4356,
+   "max": 12986
+  },
+  "host_copies": {
+   "n": 27,
+   "median": 6124,
+   "mean": 5930.48,
+   "min": 1,
+   "max": 6964
+  },
+  "host_copies_mb": {
+   "n": 27,
+   "median": 1103,
+   "mean": 1066.3,
+   "min": 174,
+   "max": 1107
+  },
+  "subs_in_flight": {
+   "n": 27,
+   "median": 12,
+   "mean": 10.15,
+   "min": 0,
+   "max": 13
+  },
+  "objects_waiting": {
+   "n": 27,
+   "median": 1869,
+   "mean": 1900.93,
+   "min": 0,
+   "max": 4859
+  }
+ },
+ "card_memory": null
+}

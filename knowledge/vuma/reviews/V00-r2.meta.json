@@ -1,0 +1,11 @@
+{
+ "unit": "V00",
+ "round": 2,
+ "model": "gpt-6-luna",
+ "effort": "low",
+ "head": "5bb872e4aa2b0c44d0408bd79a3129ae00252d1b",
+ "started": "2026-12-10T23:53:18.233134+00:00",
+ "exit": 0,
+ "outcome": "CHANGES_REQUESTED",
+ "finished": "2026-12-10T23:53:49.424852+00:00"
+}

@@ -1,0 +1,6 @@
+﻿graphics: AMD Radeon RX 9070 (driver 32.0.32029.2010)
+cpu:      AMD Ryzen 9 5950X 16-Core Processor            
+ram:      31,9 GB, commit limit (RAM + page file) 57,9 GB
+windows:  Microsoft Windows 11 Professionnel 10.0.26200 (build 26200)
+console:  Xbox Series X
+options:  amd_leave_out=default antilag2=menu audio_gain=default audio_reverb=on bindings_only=off byte_views=default compile_threads=max cpu_cores=fast darner_mouse=default defer_discards=off fg_hudless=on fg_proxy=off frame_rate=default fsr_fg_version=default game_taa=auto gpu_debug=on heap_first_lane=default heap_nonuniform=default leave_out=none mesh_counts=default no_live_quads=default pipeline_hold=all pipeline_wait=full prompts=auto shader_replace=on stream_budget=default wave_lanes=default xess_fg=off

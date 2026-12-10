@@ -1,0 +1,14 @@
+You are an independent reviewer (read-only). Repository: C:\Users\qperr\larp-amd, branch optimization, HEAD 5bb872e4aa2b0c44d0408bd79a3129ae00252d1b.
+Unit under review: V00. Verify claims against exact source, git history and the files named below; do not trust the author.
+Check as applicable: functional correctness, memory coherence, CPU/GPU races, aliasing, barriers/fences, resource lifetime,
+deadlocks, performance and graphical regressions, measurement validity, and duplication of upstream (upstream/main) work.
+Do not modify files, do not run the game, do not commit. RAG (python tools/optimization/rag.py) is optional; source wins.
+Return APPROVED with zero findings only if the unit is correct and its claims are supported; otherwise CHANGES_REQUESTED
+with actionable findings (path and line when applicable; line 0 if none).
+
+--- Author context ---
+Unit V00 (simple): initial verification of the VUMA memory-optimization mission.
+Files to review: knowledge/vuma/V00.md (report), knowledge/vuma/STATE.md, tools/vuma/review.py (new review wrapper; check it waits for codex exit, validates schema, refuses failed/empty verdicts).
+Evidence to check: benchmarks/VUMA/baseline/play.log (strip ANSI escapes; parse lines "N fps, M ms/frame (P ms preparing: copies C ms X MB; G ms on the GPU; ...)" and "times between presents ... longest" and "waited for its pipeline in play ms="), benchmarks/VUMA/baseline/system.log, crates/larp-hle/src/modules/gameinput/script.rs:1-23, crates/larp-gpu/src/host.rs:13978-14095, git state (HEAD 5bb872e vs upstream/main 6b5c936).
+The installations under %LOCALAPPDATA% are outside the repo; you may read them if the sandbox allows, otherwise check only repo-verifiable claims and say so.
+Verify the numeric claims (medians, counts 13/20, 16 waits / 15.7 s) and that hypotheses are labelled as hypotheses. knowledge/missions/M03.json must be untouched and not presented as approved.
