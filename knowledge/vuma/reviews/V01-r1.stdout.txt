@@ -1,0 +1,70 @@
+{
+ "verdict": "CHANGES_REQUESTED",
+ "summary": "V01 overstates the console’s coherence guarantees and omits the shared alias-pool path already present in upstream/main. Reviewed the working-tree document against the named source files, public references, and Git history at HEAD 5bb872e. Application sources match upstream/main. No confidential SDK excerpts were apparent.",
+ "findings": [
+  {
+   "severity": "medium",
+   "path": "knowledge/vuma/V01.md",
+   "line": 17,
+   "description": "The [D] label covers an uncited Xbox-specific claim that shared DRAM makes a fence or flush sufficient for CPU writes to become visible. Shared DRAM alone does not establish cache visibility or resource access rules. Line 19 then treats overlapping CPU writes and GPU reads as safe on console. The additional PC hazard is a stale mirror, while conflicting access to the same bytes still requires ordering. [Microsoft Map documentation](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12resource-map), [Microsoft UMA guidance](https://learn.microsoft.com/en-us/windows/win32/direct3d12/default-texture-mapping)",
+   "fix": "Cite the public D3D12 ordering rules. Limit the copy-free statement to resources both processors can access in shared memory with the required ordering and visibility. Recast line 19 as a hypothesis about a title write that occurs after the relevant host refresh but before the corresponding GPU read."
+  },
+  {
+   "severity": "medium",
+   "path": "knowledge/vuma/V01.md",
+   "line": 18,
+   "description": "M02 supports the layer’s copy and refresh mechanisms. It does not establish the listed title uses as a general execution-time contract or a fence-before-read rule. The observed readback ring in copyback/readbacks.rs:1–19 uses a frame stamp and a later read lock that returns the newest completed copy without waiting. The fence wording also appears in the table at line 30.",
+   "fix": "Describe the observed mirror, graphics-heap feed, and asynchronous readback paths. Cite copyback/readbacks.rs:1–28 for the readback example. Qualify or remove the execution-time assumptions and update line 30 to match."
+  },
+  {
+   "severity": "medium",
+   "path": "knowledge/vuma/V01.md",
+   "line": 31,
+   "description": "The table presents separate GPU backing and duplicate copies as universal. Upstream already places alias-pool resources in a shared heap when sharing is enabled, with overlap permitted where the title shares physical pages. The default depends on the initial budget and LARP_ALIAS_SHARE can override it. See poolheap.rs:1–26, cardmem.rs:254–279, and knowledge/INDEX.md:12.",
+   "fix": "Show both separate backing and conditional shared-heap placement. Attribute duplicate backing costs to the separate path and mention layout or alias tracking for the shared path."
+  },
+  {
+   "severity": "low",
+   "path": "knowledge/vuma/V01.md",
+   "line": 11,
+   "description": "The cited xmem.rs header explains that the layer works from CPU addresses. The concrete title-facing resource behavior is in resource.rs:2687–2709 and 3354–3363, including a handle-backed exception. The opening phrase can be read as a claim about the native console or the host D3D12 address space.",
+   "fix": "Describe this as the layer’s title-facing address convention for address-backed resources and cite resource.rs directly."
+  },
+  {
+   "severity": "low",
+   "path": "knowledge/vuma/V01.md",
+   "line": 12,
+   "description": "The constants alone do not show how page requests are implemented. XMemVirtualAlloc uses 2 MiB alignment, uses placeholders for qualifying 64 KiB reservations, and strips both console bits before host allocation. It masks host protections but still passes the original flags and protections into region tracking and write-combined heap handling. See xmem.rs:128–176 and 254–258.",
+   "fix": "Describe alignment, placeholders, and the host protection mask explicitly. Scope the claim about dropping bits to host allocation and cite the implementation."
+  },
+  {
+   "severity": "low",
+   "path": "knowledge/vuma/V01.md",
+   "line": 14,
+   "description": "The source citation includes a fallback omitted by the text. Alias-pool views start uncommitted, and an access can commit the touched page and trigger a warning. See xmem.rs:505–512 and 548–574.",
+   "fix": "Say the pool is normally GPU-owned, its views are mapped without committing their backing, and unexpected accesses can commit pages on demand."
+  },
+  {
+   "severity": "low",
+   "path": "knowledge/vuma/V01.md",
+   "line": 22,
+   "description": "Resizable BAR is stated as a requirement for any CPU-visible VRAM. Microsoft describes earlier small CPU-visible BAR apertures, and D3D12 GPU upload heap availability is reported through GPUUploadHeapSupported. The listed CPU and GPU also do not establish the test system’s negotiated PCIe link. [DirectX GPU Upload Heaps specification](https://microsoft.github.io/DirectX-Specs/d3d/D3D12GPUUploadHeaps.html), [NVIDIA GPU upload heap guidance](https://developer.nvidia.com/blog/optimizing-dx12-resource-uploads-to-the-gpu-using-gpu-upload-heaps/)",
+   "fix": "Scope the Resizable BAR requirement to desktop discrete GPU upload heaps and mention the feature check. Cite a link capture for the test machine or describe PCIe 4.0 x16 as a capability."
+  },
+  {
+   "severity": "low",
+   "path": "knowledge/vuma/V01.md",
+   "line": 23,
+   "description": "The section and line 33 imply that going over budget leads to demotion and GPU reads over PCIe. The cited documentation also describes paging, stalls, and creation failures. The vendored lines cover budget queries and allocator choices and do not establish the migration path. [Microsoft D3D12 residency guidance](https://learn.microsoft.com/en-us/windows/win32/direct3d12/residency), [DXGI budget query](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_4/nf-dxgi1_4-idxgiadapter3-queryvideomemoryinfo)",
+   "fix": "Describe demotion as one possible response to memory pressure. State the possible effects consistently in the table. At line 24, specify that the DEBUG change log triggers when the local budget differs by at least 256 MiB between samples."
+  },
+  {
+   "severity": "low",
+   "path": "knowledge/vuma/V01.md",
+   "line": 6,
+   "description": "The AnandTech link redirects to its forums. The Xbox Wire hardware article supports the memory and raw I/O figures, while the linked source for line 7 does not name Sampler Feedback Streaming. [Xbox Series X hardware](https://news.xbox.com/en-us/2020/03/16/xbox-series-x-tech/), [Xbox Velocity Architecture](https://news.xbox.com/en-us/2020/07/14/a-closer-look-at-xbox-velocity-architecture/)",
+   "fix": "Replace the redirected review link with a working source for the 13.5 GB title allocation and cite the Velocity Architecture article for DirectStorage and Sampler Feedback Streaming."
+  }
+ ]
+}
+VERDICT CHANGES_REQUESTED (V01-r1)

@@ -1,0 +1,41 @@
+{
+  "verdict": "CHANGES_REQUESTED",
+  "summary": "V01 needs corrections to its descriptions of mirror refresh, memory placement, readback, and allocation handling. The cited application source at the reviewed HEAD matches the local upstream/main baseline. The review was read-only and did not run the game.",
+  "findings": [
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V01.md",
+      "line": 29,
+      "description": "The table describes forward mirror refresh as “write-watch/hash,” while section 3 names only write-watch. Physical-page views use write guards because they cannot be write-watched, and untracked ranges can be copied whole. The card hashes cited by M02 are used for GPU-to-CPU change detection. See watch.rs:1–26, shadow.rs:2966–3008, and host.rs:7944.",
+      "fix": "Use the same description in section 3 and the table: refresh tracks 64 KiB units via write-watch or write guards and can copy whole ranges when tracking is unavailable."
+    },
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V01.md",
+      "line": 32,
+      "description": "The table presents card copies as uniformly backed by VRAM. Small title-buffer mirrors stay in system RAM, and budget policy can also keep eligible mirrors there. See shadow.rs:201–205 and cardmem.rs:236–245.",
+      "fix": "State that GPU-accessible mirrors can live in system RAM or VRAM. Attribute additional VRAM use to the mirrors placed in VRAM."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 18,
+      "description": "The read lock exposes current title memory, which can include CPU edits or have no landed GPU copy yet. It skips waiting for GPU completion, but its bookkeeping takes the in-flight mutex. See copyback/readbacks.rs:21–28 and 550–569.",
+      "fix": "Say the read lock exposes current title memory without waiting for GPU completion. Keep the table's no-fence-wait statement scoped to the title-side read lock."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 12,
+      "description": "The original allocation arguments reach the write-combined heap's eligibility check only for a null base. On successful on-demand reservation, the commit setup receives the masked host protection. See xmem.rs:155–176 and 254–258 and wcdemand.rs:68–79.",
+      "fix": "Distinguish the original arguments used for region tracking and null-base eligibility from the host protection retained for later commits."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 22,
+      "description": "“Ryzen 5000 PCIe 4.0” generalizes a capability of the 5950X to a family that also includes PCIe 3.0 models. [AMD Ryzen 9 5950X specifications](https://www.amd.com/en/products/processors/desktops/ryzen/5000-series/amd-ryzen-9-5950x.html), [AMD Ryzen 5 5600G specifications](https://www.amd.com/en/support/downloads/drivers.html/processors/ryzen/ryzen-5000-series/amd-ryzen-5-5600g.html)",
+      "fix": "Name the Ryzen 9 5950X specifically and retain the qualification that the negotiated link was not captured."
+    }
+  ]
+}

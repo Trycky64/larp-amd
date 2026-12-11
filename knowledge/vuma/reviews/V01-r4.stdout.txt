@@ -1,0 +1,21 @@
+{
+ "verdict": "CHANGES_REQUESTED",
+ "summary": "V01 needs two source corrections covering buffer upload timing and alias-pool placement. The application source matches the local upstream/main baseline, and V01 introduces no code changes.",
+ "findings": [
+  {
+   "severity": "low",
+   "path": "knowledge/vuma/V01.md",
+   "line": 18,
+   "description": "“Uploaded at creation” overstates the behavior of GPU-owned write-combined-heap buffers. Registration records whether the buffer has initial data to upload. Shadow queues that first upload when it creates the host copy. See crates/larp-gpu/src/wcheap.rs:284 and crates/larp-gpu/src/shadow.rs:4493–4505, 4558–4570.",
+   "fix": "Say that the layer queues initial data, when present, as it creates the host copy and queues whole-buffer updates at write-lock close. Cite the registration and first-upload paths."
+  },
+  {
+   "severity": "low",
+   "path": "knowledge/vuma/V01.md",
+   "line": 31,
+   "description": "The table presents shared placement as one heap selected by the override or budget. The implementation uses one heap on Resource Heap Tier 2 and three heaps by resource class otherwise. Even with sharing enabled, a resource can fall back to separate backing when shared placement is unavailable. See crates/larp-gpu/src/poolheap.rs:228–268, 305–315, 345–361 and crates/larp-gpu/src/shadow.rs:2001–2011.",
+   "fix": "Describe the override and budget as enabling shared placement. State that eligible resources are packed into one or more heaps depending on heap tier, with separate backing as the fallback. Retain the shared-title-page requirement for overlap."
+  }
+ ]
+}
+VERDICT CHANGES_REQUESTED (V01-r4)

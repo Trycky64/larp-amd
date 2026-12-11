@@ -1,0 +1,11 @@
+{
+ "unit": "V01",
+ "round": 5,
+ "model": "gpt-6.2-sol",
+ "effort": "medium",
+ "head": "151635be97831d3e0a16b689225b543e360aa9f6",
+ "started": "2026-12-11T00:05:57.634811+00:00",
+ "exit": 0,
+ "outcome": "APPROVED",
+ "finished": "2026-12-11T00:07:36.843619+00:00"
+}

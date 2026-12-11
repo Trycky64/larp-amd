@@ -1,0 +1,16 @@
+You are an independent reviewer (read-only). Repository: C:\Users\qperr\larp-amd, branch optimization, HEAD 151635be97831d3e0a16b689225b543e360aa9f6.
+Unit under review: V01. Verify claims against exact source, git history and the files named below; do not trust the author.
+Check as applicable: functional correctness, memory coherence, CPU/GPU races, aliasing, barriers/fences, resource lifetime,
+deadlocks, performance and graphical regressions, measurement validity, and duplication of upstream (upstream/main) work.
+Do not modify files, do not run the game, do not commit. RAG (python tools/optimization/rag.py) is optional; source wins.
+Return APPROVED with zero findings only if the unit is correct and its claims are supported; otherwise CHANGES_REQUESTED
+with actionable findings (path and line when applicable; line 0 if none).
+
+--- Author context ---
+Unit V01 (standard): Xbox Series X memory model vs PC with discrete GPU, documentation only.
+File under review: knowledge/vuma/V01.md. No code changes.
+Check: every [O] claim against the cited source lines (crates/larp-hle/src/modules/xmem.rs, crates/larp-gpu/src/host.rs, crates/larp-gpu/d3d12ma/D3D12MemAlloc.h, knowledge/INDEX.md M02 summary); that [D] claims are standard public facts attributed to the linked public sources (you may not have web access: judge plausibility and flag anything that looks wrong or unsourced); that hypotheses are labelled [H]; that no confidential SDK content is presented; that the PC/console differences table is consistent with sections 1-4. Keep the review proportionate: this is a compact reference, not an exhaustive spec.
+
+Round 2 — all 9 findings of V01-r1 addressed: section 3 now cites D3D12 ordering rules and limits the copy-free statement; the staleness hazard is [H] and scoped to writes after the layer's refresh; the readback protocol is described from copyback/readbacks.rs:1-28 (frame stamp, no fence); the table shows both alias-pool paths (separate copies vs shared heap, poolheap.rs:1-26, cardmem.rs:254-279); address convention cites resource.rs; XMemVirtualAlloc behaviour cites xmem.rs:128-176; alias-pool on-demand commit noted; ReBAR scoped to desktop discrete GPU upload heaps + GPUUploadHeapSupported, PCIe link not captured; over-budget effects listed as paging/demotion/stalls/failures; DEBUG change log threshold 256 MiB stated; AnandTech link removed, Velocity Architecture article cited.
+
+Round 3 — all 7 findings of V01-r2 addressed: console comparison made conditional on shared backing + ordered/visible write (section 3 [H] and both table rows); alias-pool selection precedence (LARP_ALIAS_SHARE=0/1 override, else first budget < 10 GiB, cached) ; 13.5 GB cited to public reporting, not the Xbox Wire table; XMemVirtualAlloc bounds scoped to null base with citations 128-258 (placeholder flags 180-182, write-watch 186-195, tracking 254-258); 4 KiB commit and rate-limited warning; PCIe component capabilities sourced, negotiated link not captured; bandwidth-class statement limited to observed allocation behaviour.

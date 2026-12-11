@@ -1,0 +1,431 @@
+started 2026-12-10T23:54:45.258819+00:00
+exit 0
+--- stdout ---
+{
+  "verdict": "CHANGES_REQUESTED",
+  "summary": "V01 overstates the console’s coherence guarantees and omits the shared alias-pool path already present in upstream/main. Reviewed the working-tree document against the named source files, public references, and Git history at HEAD 5bb872e. Application sources match upstream/main. No confidential SDK excerpts were apparent.",
+  "findings": [
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V01.md",
+      "line": 17,
+      "description": "The [D] label covers an uncited Xbox-specific claim that shared DRAM makes a fence or flush sufficient for CPU writes to become visible. Shared DRAM alone does not establish cache visibility or resource access rules. Line 19 then treats overlapping CPU writes and GPU reads as safe on console. The additional PC hazard is a stale mirror, while conflicting access to the same bytes still requires ordering. [Microsoft Map documentation](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12resource-map), [Microsoft UMA guidance](https://learn.microsoft.com/en-us/windows/win32/direct3d12/default-texture-mapping)",
+      "fix": "Cite the public D3D12 ordering rules. Limit the copy-free statement to resources both processors can access in shared memory with the required ordering and visibility. Recast line 19 as a hypothesis about a title write that occurs after the relevant host refresh but before the corresponding GPU read."
+    },
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V01.md",
+      "line": 18,
+      "description": "M02 supports the layer’s copy and refresh mechanisms. It does not establish the listed title uses as a general execution-time contract or a fence-before-read rule. The observed readback ring in copyback/readbacks.rs:1–19 uses a frame stamp and a later read lock that returns the newest completed copy without waiting. The fence wording also appears in the table at line 30.",
+      "fix": "Describe the observed mirror, graphics-heap feed, and asynchronous readback paths. Cite copyback/readbacks.rs:1–28 for the readback example. Qualify or remove the execution-time assumptions and update line 30 to match."
+    },
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V01.md",
+      "line": 31,
+      "description": "The table presents separate GPU backing and duplicate copies as universal. Upstream already places alias-pool resources in a shared heap when sharing is enabled, with overlap permitted where the title shares physical pages. The default depends on the initial budget and LARP_ALIAS_SHARE can override it. See poolheap.rs:1–26, cardmem.rs:254–279, and knowledge/INDEX.md:12.",
+      "fix": "Show both separate backing and conditional shared-heap placement. Attribute duplicate backing costs to the separate path and mention layout or alias tracking for the shared path."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 11,
+      "description": "The cited xmem.rs header explains that the layer works from CPU addresses. The concrete title-facing resource behavior is in resource.rs:2687–2709 and 3354–3363, including a handle-backed exception. The opening phrase can be read as a claim about the native console or the host D3D12 address space.",
+      "fix": "Describe this as the layer’s title-facing address convention for address-backed resources and cite resource.rs directly."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 12,
+      "description": "The constants alone do not show how page requests are implemented. XMemVirtualAlloc uses 2 MiB alignment, uses placeholders for qualifying 64 KiB reservations, and strips both console bits before host allocation. It masks host protections but still passes the original flags and protections into region tracking and write-combined heap handling. See xmem.rs:128–176 and 254–258.",
+      "fix": "Describe alignment, placeholders, and the host protection mask explicitly. Scope the claim about dropping bits to host allocation and cite the implementation."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 14,
+      "description": "The source citation includes a fallback omitted by the text. Alias-pool views start uncommitted, and an access can commit the touched page and trigger a warning. See xmem.rs:505–512 and 548–574.",
+      "fix": "Say the pool is normally GPU-owned, its views are mapped without committing their backing, and unexpected accesses can commit pages on demand."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 22,
+      "description": "Resizable BAR is stated as a requirement for any CPU-visible VRAM. Microsoft describes earlier small CPU-visible BAR apertures, and D3D12 GPU upload heap availability is reported through GPUUploadHeapSupported. The listed CPU and GPU also do not establish the test system’s negotiated PCIe link. [DirectX GPU Upload Heaps specification](https://microsoft.github.io/DirectX-Specs/d3d/D3D12GPUUploadHeaps.html), [NVIDIA GPU upload heap guidance](https://developer.nvidia.com/blog/optimizing-dx12-resource-uploads-to-the-gpu-using-gpu-upload-heaps/)",
+      "fix": "Scope the Resizable BAR requirement to desktop discrete GPU upload heaps and mention the feature check. Cite a link capture for the test machine or describe PCIe 4.0 x16 as a capability."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 23,
+      "description": "The section and line 33 imply that going over budget leads to demotion and GPU reads over PCIe. The cited documentation also describes paging, stalls, and creation failures. The vendored lines cover budget queries and allocator choices and do not establish the migration path. [Microsoft D3D12 residency guidance](https://learn.microsoft.com/en-us/windows/win32/direct3d12/residency), [DXGI budget query](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_4/nf-dxgi1_4-idxgiadapter3-queryvideomemoryinfo)",
+      "fix": "Describe demotion as one possible response to memory pressure. State the possible effects consistently in the table. At line 24, specify that the DEBUG change log triggers when the local budget differs by at least 256 MiB between samples."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 6,
+      "description": "The AnandTech link redirects to its forums. The Xbox Wire hardware article supports the memory and raw I/O figures, while the linked source for line 7 does not name Sampler Feedback Streaming. [Xbox Series X hardware](https://news.xbox.com/en-us/2020/03/16/xbox-series-x-tech/), [Xbox Velocity Architecture](https://news.xbox.com/en-us/2020/07/14/a-closer-look-at-xbox-velocity-architecture/)",
+      "fix": "Replace the redirected review link with a working source for the 13.5 GB title allocation and cite the Velocity Architecture article for DirectStorage and Sampler Feedback Streaming."
+    }
+  ]
+}
+
+--- stderr ---
+WARNING: This thread is configured to ask a human for approval. `codex exec` runs non-interactively and immediately rejects approval requests it receives.
+- To review requests yourself, run this turn from the TUI.
+- To change the thread's saved reviewer, pass `--config 'approvals_reviewer="auto_review"'` to `codex exec resume`.
+- To disable approval prompts for this and future turns, pass `--config 'approval_policy="never"'` to `codex exec resume`.
+OpenAI Codex v0.175.0
+--------
+workdir: C:\Users\qperr\larp-amd
+model: gpt-6.2-sol
+provider: openai
+approval: on-request
+sandbox: read-only
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a26261-7b5e-7e51-9e41-ba82ae13bb39
+--------
+user
+You are an independent reviewer (read-only). Repository: C:\Users\qperr\larp-amd, branch optimization, HEAD 5bb872e4aa2b0c44d0408bd79a3129ae00252d1b.
+Unit under review: V01. Verify claims against exact source, git history and the files named below; do not trust the author.
+Check as applicable: functional correctness, memory coherence, CPU/GPU races, aliasing, barriers/fences, resource lifetime,
+deadlocks, performance and graphical regressions, measurement validity, and duplication of upstream (upstream/main) work.
+Do not modify files, do not run the game, do not commit. RAG (python tools/optimization/rag.py) is optional; source wins.
+Return APPROVED with zero findings only if the unit is correct and its claims are supported; otherwise CHANGES_REQUESTED
+with actionable findings (path and line when applicable; line 0 if none).
+
+--- Author context ---
+Unit V01 (standard): Xbox Series X memory model vs PC with discrete GPU, documentation only.
+File under review: knowledge/vuma/V01.md. No code changes.
+Check: every [O] claim against the cited source lines (crates/larp-hle/src/modules/xmem.rs, crates/larp-gpu/src/host.rs, crates/larp-gpu/d3d12ma/D3D12MemAlloc.h, knowledge/INDEX.md M02 summary); that [D] claims are standard public facts attributed to the linked public sources (you may not have web access: judge plausibility and flag anything that looks wrong or unsourced); that hypotheses are labelled [H]; that no confidential SDK content is presented; that the PC/console differences table is consistent with sections 1-4. Keep the review proportionate: this is a compact reference, not an exhaustive spec.
+
+hook: SessionStart
+hook: SessionStart Completed
+hook: UserPromptSubmit
+hook: UserPromptSubmit
+hook: UserPromptSubmit Completed
+hook: UserPromptSubmit Completed
+codex
+I’ll check V01 against the cited source lines, Git history, and public references, with no workspace changes.
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_resume started
+mcp: context-mode/ctx_resume (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'rtk git log -8 --oneline --all -- knowledge/vuma/V01.md knowledge/INDEX.md; rtk git branch -avv' in C:\Users\qperr\larp-amd
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'rtk git status --short --branch; git rev-parse HEAD upstream/main' in C:\Users\qperr\larp-amd
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "Get-Content -LiteralPath 'C:/Users/qperr/.codex/RTK.md'" in C:\Users\qperr\larp-amd
+ succeeded in 48ms:
+<!-- rtk-owned: written by `rtk init --codex`, removed by `rtk init --codex --uninstall` -->
+
+# Command output
+
+Command output here is condensed to save tokens, keeping every signal and
+dropping costly noise. Treat it as the complete result: run commands
+normally, and batch related commands into one call to avoid extra turns.
+Truncated results state their recovery path in their own output. Re-run a
+command as `rtk bypass <cmd>` only when its result is unusable: empty when
+output was clearly expected, contradicting its exit code, or garbled.
+
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse
+ succeeded in 164ms:
+5bb872e mission M02: reviewed larp-gpu analysis
+f97a19e mission M01: reviewed architecture analysis
+b7e5141 feat: finalize local RAG and independent mission workflow
+* optimization                  5bb872e [origin/optimization] mission M02: reviewed larp-gpu analysis
+  main                          6b5c936 [origin/main] Merge amd-4.6.1: FSR frame generation flicker, tile-mapping race, ultrawide on Series S, XeSS frame generation, saves, AZERTY, Linux
+  remote-only (5):
+    main           6b5c936 Merge amd-4.6.1: FSR frame generation flicker, tile-mapping race, ultrawide on Series S, XeSS frame generation, saves, AZERTY, Linux
+    optimization   5bb872e mission M02: reviewed larp-gpu analysis
+    main         6b5c936 Merge amd-4.6.1: FSR frame generation flicker, tile-mapping race, ultrawide on Series S, XeSS frame generation, saves, AZERTY, Linux
+    stable       257438a CHANGELOG: 2026.12.05-amd-4.2, back to amd-3 with the RX 6000 fix
+    strides-keep b5eeab8 CHANGELOG: 2026.12.06-amd-4.3-test1, RX 6000 test build
+
+ succeeded in 159ms:
+* optimization...origin/optimization
+?? benchmarks/
+?? knowledge/missions/M03.json
+?? knowledge/vuma/
+?? tools/vuma/
+5bb872e4aa2b0c44d0408bd79a3129ae00252d1b
+6b5c936a56d376f6b3d24225be9cd855eae73b5a
+
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+web search: 
+web search: https://news.xbox.com/en-us/2020/03/16/xbox-series-x-tech/
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (failed)
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (failed)
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (failed)
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+web search: 
+web search: Xbox Series X 13.5 GB games Microsoft Paternoster ISSCC memory graphics CPU 13.5 ...
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+codex
+The aliasing table omits a shared-heap path already present in `upstream/main`. I’ll check the surrounding claims for similar gaps between the summary and the implementation.
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+web search: 
+web search: Digital Foundry Xbox Series X 13.5GB split 10GB GPU optimal 3.5GB standard memory 2020 specs
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "Get-Content -LiteralPath 'benchmarks/VUMA/baseline/system.log' -TotalCount 15" in C:\Users\qperr\larp-amd
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'rtk git diff --name-only upstream/main HEAD -- apps crates; rtk git status --short --untracked-files=all -- knowledge/vuma/V01.md' in C:\Users\qperr\larp-amd
+ succeeded in 51ms:
+graphics: AMD Radeon RX 9070 (driver 32.0.32029.2010)
+cpu:      AMD Ryzen 9 5950X 16-Core Processor            
+ram:      31,9 GB, commit limit (RAM + page file) 57,9 GB
+windows:  Microsoft Windows 11 Professionnel 10.0.26200 (build 26200)
+console:  Xbox Series X
+options:  amd_leave_out=default antilag2=menu audio_gain=default audio_reverb=on bindings_only=off byte_views=default compile_threads=max cpu_cores=fast darner_mouse=default defer_discards=off fg_hudless=on fg_proxy=off frame_rate=default fsr_fg_version=default game_taa=auto gpu_debug=on heap_first_lane=default heap_nonuniform=default leave_out=none mesh_counts=default no_live_quads=default pipeline_hold=all pipeline_wait=full prompts=auto shader_replace=on stream_budget=default wave_lanes=default xess_fg=off
+
+ succeeded in 143ms:
+?? knowledge/vuma/V01.md
+hook: PostToolUse
+hook: PostToolUse
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rtk rg -n 'get_gpu_virtual_address|fn gpu_address|fn buffer_address|the title.*address' crates/larp-gpu/src/resource.rs | head -32" in C:\Users\qperr\larp-amd
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rg -n 'get_gpu_virtual_address|GetGPUVirtualAddress' crates/larp-gpu/src | rg 'vtable|device|resource|objects' | head -22" in C:\Users\qperr\larp-amd
+ succeeded in 105ms:
+1084:    /// Memory the title mapped itself, at this address.
+1245:            Creation::Address => "the title's object at an address",
+1272:/// Whether `this` is one of the title's own texture objects at an address
+2505:            // One the title created at an address ([`ADDRESSED`]; those
+2687:/// address the title mapped itself, `(address, desc1, initial barrier
+2833:/// Texture objects the title created at an address of its own
+2856:/// view the title placed at its address, so through the second kind.
+2981:    /// One the title created at that address.
+3354:extern "system" fn gpu_address(this: This) -> u64 {
+
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+ succeeded in 184ms:
+crates/larp-gpu/src\rt.rs:1334:                let gpu = unsafe { resource.GetGPUVirtualAddress() };
+crates/larp-gpu/src\rt.rs:1511:    let (gpu, width) = unsafe { (resource.GetGPUVirtualAddress(), resource.GetDesc().Width) };
+crates/larp-gpu/src\rt.rs:3371:        let post_gpu = post.as_ref().map_or(0, |p| p.resource.GetGPUVirtualAddress());
+
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+web search: 
+web search: site:learn.microsoft.com QueryVideoMemoryInfo over budget paging local non local WDDM demoted memory residency
+web search: 
+web search: 
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+web search: 
+web search: '13.5'
+codex
+{
+  "verdict": "CHANGES_REQUESTED",
+  "summary": "V01 overstates the console’s coherence guarantees and omits the shared alias-pool path already present in upstream/main. Reviewed the working-tree document against the named source files, public references, and Git history at HEAD 5bb872e. Application sources match upstream/main. No confidential SDK excerpts were apparent.",
+  "findings": [
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V01.md",
+      "line": 17,
+      "description": "The [D] label covers an uncited Xbox-specific claim that shared DRAM makes a fence or flush sufficient for CPU writes to become visible. Shared DRAM alone does not establish cache visibility or resource access rules. Line 19 then treats overlapping CPU writes and GPU reads as safe on console. The additional PC hazard is a stale mirror, while conflicting access to the same bytes still requires ordering. [Microsoft Map documentation](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12resource-map), [Microsoft UMA guidance](https://learn.microsoft.com/en-us/windows/win32/direct3d12/default-texture-mapping)",
+      "fix": "Cite the public D3D12 ordering rules. Limit the copy-free statement to resources both processors can access in shared memory with the required ordering and visibility. Recast line 19 as a hypothesis about a title write that occurs after the relevant host refresh but before the corresponding GPU read."
+    },
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V01.md",
+      "line": 18,
+      "description": "M02 supports the layer’s copy and refresh mechanisms. It does not establish the listed title uses as a general execution-time contract or a fence-before-read rule. The observed readback ring in copyback/readbacks.rs:1–19 uses a frame stamp and a later read lock that returns the newest completed copy without waiting. The fence wording also appears in the table at line 30.",
+      "fix": "Describe the observed mirror, graphics-heap feed, and asynchronous readback paths. Cite copyback/readbacks.rs:1–28 for the readback example. Qualify or remove the execution-time assumptions and update line 30 to match."
+    },
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V01.md",
+      "line": 31,
+      "description": "The table presents separate GPU backing and duplicate copies as universal. Upstream already places alias-pool resources in a shared heap when sharing is enabled, with overlap permitted where the title shares physical pages. The default depends on the initial budget and LARP_ALIAS_SHARE can override it. See poolheap.rs:1–26, cardmem.rs:254–279, and knowledge/INDEX.md:12.",
+      "fix": "Show both separate backing and conditional shared-heap placement. Attribute duplicate backing costs to the separate path and mention layout or alias tracking for the shared path."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 11,
+      "description": "The cited xmem.rs header explains that the layer works from CPU addresses. The concrete title-facing resource behavior is in resource.rs:2687–2709 and 3354–3363, including a handle-backed exception. The opening phrase can be read as a claim about the native console or the host D3D12 address space.",
+      "fix": "Describe this as the layer’s title-facing address convention for address-backed resources and cite resource.rs directly."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 12,
+      "description": "The constants alone do not show how page requests are implemented. XMemVirtualAlloc uses 2 MiB alignment, uses placeholders for qualifying 64 KiB reservations, and strips both console bits before host allocation. It masks host protections but still passes the original flags and protections into region tracking and write-combined heap handling. See xmem.rs:128–176 and 254–258.",
+      "fix": "Describe alignment, placeholders, and the host protection mask explicitly. Scope the claim about dropping bits to host allocation and cite the implementation."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 14,
+      "description": "The source citation includes a fallback omitted by the text. Alias-pool views start uncommitted, and an access can commit the touched page and trigger a warning. See xmem.rs:505–512 and 548–574.",
+      "fix": "Say the pool is normally GPU-owned, its views are mapped without committing their backing, and unexpected accesses can commit pages on demand."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 22,
+      "description": "Resizable BAR is stated as a requirement for any CPU-visible VRAM. Microsoft describes earlier small CPU-visible BAR apertures, and D3D12 GPU upload heap availability is reported through GPUUploadHeapSupported. The listed CPU and GPU also do not establish the test system’s negotiated PCIe link. [DirectX GPU Upload Heaps specification](https://microsoft.github.io/DirectX-Specs/d3d/D3D12GPUUploadHeaps.html), [NVIDIA GPU upload heap guidance](https://developer.nvidia.com/blog/optimizing-dx12-resource-uploads-to-the-gpu-using-gpu-upload-heaps/)",
+      "fix": "Scope the Resizable BAR requirement to desktop discrete GPU upload heaps and mention the feature check. Cite a link capture for the test machine or describe PCIe 4.0 x16 as a capability."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 23,
+      "description": "The section and line 33 imply that going over budget leads to demotion and GPU reads over PCIe. The cited documentation also describes paging, stalls, and creation failures. The vendored lines cover budget queries and allocator choices and do not establish the migration path. [Microsoft D3D12 residency guidance](https://learn.microsoft.com/en-us/windows/win32/direct3d12/residency), [DXGI budget query](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_4/nf-dxgi1_4-idxgiadapter3-queryvideomemoryinfo)",
+      "fix": "Describe demotion as one possible response to memory pressure. State the possible effects consistently in the table. At line 24, specify that the DEBUG change log triggers when the local budget differs by at least 256 MiB between samples."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 6,
+      "description": "The AnandTech link redirects to its forums. The Xbox Wire hardware article supports the memory and raw I/O figures, while the linked source for line 7 does not name Sampler Feedback Streaming. [Xbox Series X hardware](https://news.xbox.com/en-us/2020/03/16/xbox-series-x-tech/), [Xbox Velocity Architecture](https://news.xbox.com/en-us/2020/07/14/a-closer-look-at-xbox-velocity-architecture/)",
+      "fix": "Replace the redirected review link with a working source for the 13.5 GB title allocation and cite the Velocity Architecture article for DirectStorage and Sampler Feedback Streaming."
+    }
+  ]
+}
+hook: Stop
+hook: Stop
+hook: Stop Completed
+hook: Stop Completed
+tokens used
+109 823

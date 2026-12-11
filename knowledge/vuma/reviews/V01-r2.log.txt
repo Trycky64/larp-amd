@@ -1,0 +1,770 @@
+started 2026-12-10T23:57:48.733959+00:00
+exit 0
+--- stdout ---
+{
+  "verdict": "CHANGES_REQUESTED",
+  "summary": "V01 needs corrections to its coherence claims, allocation and alias-pool descriptions, and hardware attribution. I verified the requested HEAD and compared the application source with the local upstream/main ref. The source matches upstream, and V01 introduces no code or performance changes. The game was not run and no files were modified.",
+  "findings": [
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V01.md",
+      "line": 19,
+      "description": "The hypothesis predicts that the console GPU would see a CPU write made before the GPU read. That timing alone establishes neither ordering nor cache visibility. The table at lines 29–30 also states copy-free access as a general console property, although section 3 limits it to resources both processors can access.",
+      "fix": "Keep the PC mirror hazard labelled [H]. Make the console comparison conditional on both processors accessing the same backing and the CPU write being ordered and visible before the GPU read. Apply the same shared-backing condition to both table rows. [D3D12 mapping and synchronization](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12resource-map), [Microsoft UMA guidance](https://learn.microsoft.com/en-us/windows/win32/direct3d12/default-texture-mapping)"
+    },
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V01.md",
+      "line": 31,
+      "description": "The table gives the wrong result when LARP_ALIAS_SHARE=0 and the local budget is under 10 GiB. cardmem.rs:254–279 gives explicit 0 and 1 precedence and caches the decision from the first available budget figures for the run.",
+      "fix": "Describe the shared heap as selected by LARP_ALIAS_SHARE=1 or, absent an explicit override, by a first available local budget below 10 GiB. State that LARP_ALIAS_SHARE=0 forces separate backing."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 6,
+      "description": "The cited Xbox Wire hardware table supports the installed memory, bandwidth figures, and raw SSD throughput. It gives no 13.5 GB title allocation figure. [Xbox Wire hardware specifications](https://news.xbox.com/en-us/2020/03/16/xbox-series-x-tech/)",
+      "fix": "Cite a public source that explicitly reports the title allocation of 10 GB GPU-optimal plus 3.5 GB standard memory. [Public reporting of the title allocation](https://gamingbolt.com/xbox-series-x-allocates-13-5-gb-of-memory-to-games)"
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 12,
+      "description": "The cited range omits the conditions under which the address requirements reach the host. xmem.rs:183–212 passes them only for a null base, xmem.rs:180–182 sets the host placeholder flags, and xmem.rs:254–258 records successful host allocations. Line 168 covers the split-placeholder early return.",
+      "fix": "Scope the bounds and alignment to host-chosen addresses and extend the citations to cover placeholder creation and successful allocation tracking."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 14,
+      "description": "After the preceding bullet defines physical pages as 64 KiB, “commits the touched page” implies the same granularity. The handler at xmem.rs:548–573 commits a 4 KiB host page and logs only the first eight successful commits and subsequent power-of-two counts.",
+      "fix": "Specify a 4 KiB host-page commit and a rate-limited warning."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 22,
+      "description": "The upload-heap references do not establish this machine's PCIe 4.0 x16 capability. AMD lists the RX 9070 as PCIe 5.0 x16 and the 5950X as Gen 4, with platform generation and lane count depending on the motherboard and chipset. [AMD RX 9070 specifications](https://www.amd.com/en/products/graphics/desktops/radeon/9000-series/amd-radeon-rx-9070.html), [AMD Ryzen 5000 datasheet](https://www.amd.com/content/dam/amd/en/documents/products/processors/ryzen/5000/amd-ryzen-5000-datasheet.pdf)",
+      "fix": "Report the sourced component capabilities and retain the negotiated-link caveat. Give a machine-specific x16 capability only with motherboard and slot evidence."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 36,
+      "description": "The cited XMem source establishes that the layer ignores bandwidth classes for host allocation. It does not establish that omitting them has no effect on correctness across the workload.",
+      "fix": "Limit the statement to the observed allocation behavior and remove the correctness guarantee."
+    }
+  ]
+}
+
+--- stderr ---
+WARNING: This thread is configured to ask a human for approval. `codex exec` runs non-interactively and immediately rejects approval requests it receives.
+- To review requests yourself, run this turn from the TUI.
+- To change the thread's saved reviewer, pass `--config 'approvals_reviewer="auto_review"'` to `codex exec resume`.
+- To disable approval prompts for this and future turns, pass `--config 'approval_policy="never"'` to `codex exec resume`.
+OpenAI Codex v0.175.0
+--------
+workdir: C:\Users\qperr\larp-amd
+model: gpt-6.2-sol
+provider: openai
+approval: on-request
+sandbox: read-only
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a26264-4819-7073-9adc-e19010fcce6f
+--------
+user
+You are an independent reviewer (read-only). Repository: C:\Users\qperr\larp-amd, branch optimization, HEAD 5bb872e4aa2b0c44d0408bd79a3129ae00252d1b.
+Unit under review: V01. Verify claims against exact source, git history and the files named below; do not trust the author.
+Check as applicable: functional correctness, memory coherence, CPU/GPU races, aliasing, barriers/fences, resource lifetime,
+deadlocks, performance and graphical regressions, measurement validity, and duplication of upstream (upstream/main) work.
+Do not modify files, do not run the game, do not commit. RAG (python tools/optimization/rag.py) is optional; source wins.
+Return APPROVED with zero findings only if the unit is correct and its claims are supported; otherwise CHANGES_REQUESTED
+with actionable findings (path and line when applicable; line 0 if none).
+
+--- Author context ---
+Unit V01 (standard): Xbox Series X memory model vs PC with discrete GPU, documentation only.
+File under review: knowledge/vuma/V01.md. No code changes.
+Check: every [O] claim against the cited source lines (crates/larp-hle/src/modules/xmem.rs, crates/larp-gpu/src/host.rs, crates/larp-gpu/d3d12ma/D3D12MemAlloc.h, knowledge/INDEX.md M02 summary); that [D] claims are standard public facts attributed to the linked public sources (you may not have web access: judge plausibility and flag anything that looks wrong or unsourced); that hypotheses are labelled [H]; that no confidential SDK content is presented; that the PC/console differences table is consistent with sections 1-4. Keep the review proportionate: this is a compact reference, not an exhaustive spec.
+
+Round 2 — all 9 findings of V01-r1 addressed: section 3 now cites D3D12 ordering rules and limits the copy-free statement; the staleness hazard is [H] and scoped to writes after the layer's refresh; the readback protocol is described from copyback/readbacks.rs:1-28 (frame stamp, no fence); the table shows both alias-pool paths (separate copies vs shared heap, poolheap.rs:1-26, cardmem.rs:254-279); address convention cites resource.rs; XMemVirtualAlloc behaviour cites xmem.rs:128-176; alias-pool on-demand commit noted; ReBAR scoped to desktop discrete GPU upload heaps + GPUUploadHeapSupported, PCIe link not captured; over-budget effects listed as paging/demotion/stalls/failures; DEBUG change log threshold 256 MiB stated; AnandTech link removed, Velocity Architecture article cited.
+
+hook: SessionStart
+hook: SessionStart Completed
+hook: UserPromptSubmit
+hook: UserPromptSubmit
+hook: UserPromptSubmit Completed
+hook: UserPromptSubmit Completed
+codex
+I’ll review V01 against the cited source, the local upstream history, and the linked public references.
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_resume started
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+mcp: context-mode/ctx_resume (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rtk git status --short --branch; git rev-parse HEAD upstream/main; Get-Content -LiteralPath 'C:/Users/qperr/.codex/RTK.md'; rtk rg -n '"'^'"' knowledge/vuma/V01.md" in C:\Users\qperr\larp-amd
+ succeeded in 192ms:
+* optimization...origin/optimization
+?? benchmarks/
+?? knowledge/missions/M03.json
+?? knowledge/vuma/
+?? tools/vuma/
+5bb872e4aa2b0c44d0408bd79a3129ae00252d1b
+6b5c936a56d376f6b3d24225be9cd855eae73b5a
+<!-- rtk-owned: written by `rtk init --codex`, removed by `rtk init --codex --uninstall` -->
+
+# Command output
+
+Command output here is condensed to save tokens, keeping every signal and
+dropping costly noise. Treat it as the complete result: run commands
+normally, and batch related commands into one call to avoid extra turns.
+Truncated results state their recovery path in their own output. Re-run a
+command as `rtk bypass <cmd>` only when its result is unusable: empty when
+output was clearly expected, contradicting its exit code, or garbled.
+36 matches in 1 files:
+
+1:# V01 — Xbox Series X memory model vs. a PC with a discrete GPU
+2:
+3:Labels: **[D]** documented by a public source (linked), **[O]** observed in l...
+4:
+5:## 1. Hardware (Series X)
+6:- [D] 16 GB GDDR6 on a 320-bit bus shared by CPU and GPU (one physical memory...
+7:- [D] DirectStorage, hardware decompression and Sampler Feedback Streaming: X...
+8:- [O] larp treats bandwidth classes and memory types as irrelevant for its ow...
+9:
+10:## 2. Allocation properties and address spaces (as larp implements them)
+11:- [O] Title-facing address convention: for address-backed resources the layer...
+12:- [O] `XMemVirtualAlloc` (xmem.rs:128-176): address-bit limits become `MEM_AD...
+13:- [O] Physical pages: `XMemAllocatePhysicalPages` / `XMemMapPhysicalPages` / ...
+14:- [O] Alias pool: the title's pool of physical pages for render targets/pass ...
+15:
+16:## 3. Coherence and synchronisation
+17:- [D, D3D12] CPU/GPU ordering is the application's responsibility: fences ord...
+18:- [O] Mechanisms the layer uses to present title memory to a discrete GPU (re...
+19:- [H] PC-specific hazard: a mirror can be stale if the title writes title mem...
+20:
+21:## 4. PC (Windows 11, RX 9070 16 GB, Ryzen 5950X, 32 GB)
+22:- [D] Discrete VRAM is behind PCIe (the platform is PCIe 4.0 x16-capable; the...
+23:- [D] WDDM gives each process a local (VRAM) budget, queried with `IDXGIAdapt...
+24:- [O] The layer queries the budget and, at DEBUG level, logs when the local b...
+25:
+  +11 more in knowledge/vuma/V01.md
+
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$n=0; Get-Content knowledge/vuma/V01.md | ForEach-Object { $n++; '"'{0}: {1}' -f "'$n,$_ }' in C:\Users\qperr\larp-amd
+ succeeded in 53ms:
+1: # V01 �?" Xbox Series X memory model vs. a PC with a discrete GPU
+2: 
+3: Labels: **[D]** documented by a public source (linked), **[O]** observed in larp-amd's source (path:line; this is the layer's reading of the title's behaviour, not Microsoft documentation), **[H]** hypothesis. No confidential/leaked SDK material was used. The GDK console memory reference pages (XMemAlloc attributes, D3D12.X) are not publicly readable at the time of writing, so attribute semantics come only from larp-amd's code.
+4: 
+5: ## 1. Hardware (Series X)
+6: - [D] 16 GB GDDR6 on a 320-bit bus shared by CPU and GPU (one physical memory, no PCIe between them); 10 GB at 560 GB/s and 6 GB at 336 GB/s (peak figures); 2.4 GB/s raw NVMe I/O. Source: Xbox Wire "Xbox Series X tech" (https://news.xbox.com/en-us/2020/03/16/xbox-series-x-tech/); the two interleave regions also in ISSCC 2021 paper 3.1 slides (https://en.wikichip.org/w/images/5/5d/ISSCC2021_3.1_XSX_Paternoster_slides.pdf). About 13.5 GB is available to titles (same Xbox Wire article's memory section; also widely reported).
+7: - [D] DirectStorage, hardware decompression and Sampler Feedback Streaming: Xbox Wire "A closer look at Xbox Velocity Architecture" (https://news.xbox.com/en-us/2020/07/14/a-closer-look-at-xbox-velocity-architecture/).
+8: - [O] larp treats bandwidth classes and memory types as irrelevant for its own allocation: "memory types and bandwidth classes change nothing here; what constrains addresses (alignment, 2 MiB pages, address-bit limits) is honoured" (`crates/larp-hle/src/modules/xmem.rs:1-4`).
+9: 
+10: ## 2. Allocation properties and address spaces (as larp implements them)
+11: - [O] Title-facing address convention: for address-backed resources the layer gives the title its CPU address as the GPU virtual address ("GPU addresses are CPU addresses, so the resource is a view of that memory", `crates/larp-gpu/src/resource.rs:2687-2709`; `gpu_address` returns `r.data()`, resource.rs:3354-3363). Exception: objects at a loaded-texture handle answer with the handle (resource.rs:2707-2709, 3356-3358). The host D3D12 device has its own GPU address space; this is only the convention presented to the title.
+12: - [O] `XMemVirtualAlloc` (xmem.rs:128-176): address-bit limits become `MEM_ADDRESS_REQUIREMENTS` bounds (32-bit or 40/47-n bits, xmem.rs:128-135); 2 MiB pages ��' 2 MiB alignment (xmem.rs:149-153); uncommitted 64 KiB-page reservations become host placeholders for later physical mapping (xmem.rs:159-172); the console page bits are stripped before the host allocation (xmem.rs:173) and host protections are masked to `0x1ff` (xmem.rs:47-50, 155-158), dropping console GPU-access, write-combined and uncached bits for the host allocation only �?" the original kind/flags/protection are still passed to region tracking (`larp_gpu::regions::reserved`, xmem.rs:168) and to the write-combined-heap on-demand logic (`larp_gpu::wcdemand`, xmem.rs:174-176). A 512 MiB low-4 GiB cushion is reserved for 32-bit allocations (xmem.rs:64-69).
+13: - [O] Physical pages: `XMemAllocatePhysicalPages` / `XMemMapPhysicalPages` / `XMemFreePhysicalPages` (xmem.rs:768-952) �?" 64 KiB pages (xmem.rs:489, 843) kept in host sections and mapped as views, so one physical page may appear at several virtual addresses (aliasing). Freed pages stay readable through views until unmapped (xmem.rs:845).
+14: - [O] Alias pool: the title's pool of physical pages for render targets/pass buffers that are normally GPU-only; its views are mapped without committing backing memory, and an unexpected CPU access commits the touched page on demand with a counted warning (xmem.rs:505-512, 548-574; `larp_gpu::regions`).
+15: 
+16: ## 3. Coherence and synchronisation
+17: - [D, D3D12] CPU/GPU ordering is the application's responsibility: fences order CPU and GPU work, and CPU access to mapped resources must not race GPU access to the same memory (ID3D12Resource::Map, https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12resource-map; UMA notes, https://learn.microsoft.com/windows/win32/direct3d12/default-texture-mapping). On UMA hardware a resource both processors can access needs no copy, but still needs this ordering and visibility.
+18: - [O] Mechanisms the layer uses to present title memory to a discrete GPU (reviewed M02 summary, knowledge/INDEX.md): card mirrors of title memory refreshed per 64 KiB page from write-watch at submission (`watch.rs`, `shadow.rs`); the graphics heap fed from title write announcements (`heapfeed.rs`); GPU-owned buffers (`wcheap.rs`) uploaded at creation and at write-lock close; readback objects whose GPU-written ranges are copied behind their submission and land in title memory asynchronously �?" the title marks the write with a frame stamp (no fence) and reads the member 2�?"3 frames later, and a read lock waits for nothing, returning the newest landed copy (`crates/larp-gpu/src/copyback/readbacks.rs:1-28`).
+19: - [H] PC-specific hazard: a mirror can be stale if the title writes title memory after the layer's refresh for a submission but before the GPU reads the corresponding data; on console the GPU would read the bytes in memory at execution time. Whether titles rely on such late writes is not established.
+20: 
+21: ## 4. PC (Windows 11, RX 9070 16 GB, Ryzen 5950X, 32 GB)
+22: - [D] Discrete VRAM is behind PCIe (the platform is PCIe 4.0 x16-capable; the negotiated link of this machine has not been captured). `D3D12_HEAP_TYPE_GPU_UPLOAD` gives CPU-writable VRAM, reported by the `GPUUploadHeapSupported` feature; on desktop discrete GPUs it requires Resizable BAR (whole VRAM CPU-visible; older systems expose only a small CPU-visible aperture). It is uncached/write-combined �?" CPU reads must be avoided, sequential writes are acceptable. Sources: DirectX-Specs "GPU Upload Heaps" (https://microsoft.github.io/DirectX-Specs/d3d/D3D12GPUUploadHeaps.html), AMD GPUOpen (https://gpuopen.com/learn/using-d3d12-heap-type-gpu-upload/), NVIDIA (https://developer.nvidia.com/blog/optimizing-dx12-resource-uploads-to-the-gpu-using-cpu-visible-vram).
+23: - [D] WDDM gives each process a local (VRAM) budget, queried with `IDXGIAdapter3::QueryVideoMemoryInfo` (https://learn.microsoft.com/windows/win32/api/dxgi1_4/nf-dxgi1_4-idxgiadapter3-queryvideomemoryinfo). Exceeding it can lead to paging/demotion of allocations to system memory, stalls, or allocation failures (https://learn.microsoft.com/windows/win32/direct3d12/residency). The vendored D3D12MA text covers the budget query only (`crates/larp-gpu/d3d12ma/D3D12MemAlloc.h:2548`).
+24: - [O] The layer queries the budget and, at DEBUG level, logs when the local budget differs by �%� 256 MiB between two samples, followed by both segment groups' budget/use (`crates/larp-gpu/src/host.rs:13983-14018, 14059-14095`).
+25: 
+26: ## 5. Key differences that drive cost on PC
+27: | Console property | PC equivalent in larp | Cost on PC |
+28: |---|---|---|
+29: | CPU writes reach the GPU without a copy (with ordering) | card mirror refreshed by write-watch/hash at submission, graphics-heap feed from write announcements, uploads of GPU-owned buffers at lock close | write detection + copies; staleness hazard [H] |
+30: | GPU writes reach the CPU without a copy (with ordering) | readback objects: declared-written ranges copied behind the submission, landed asynchronously (frame-stamp protocol, no fence wait) | extra copies, latency |
+31: | Physical page at several VAs (aliasing) | CPU: views of host sections. GPU, alias pool: either a separate host copy per resource, or (budget < 10 GiB or `LARP_ALIAS_SHARE=1`) one shared heap where resources overlap only if the title shares a page (`poolheap.rs:1-26`, `cardmem.rs:254-279`) | separate path: duplicated backing; shared path: layer-side packing/alias tracking |
+32: | ~13.5 GB title memory in one pool | title memory in system RAM + card copies in 16 GB VRAM | duplication RAM+VRAM; VRAM budget pressure, with possible paging/demotion, stalls or allocation failures [H for this workload] |
+33: 
+34: ## 6. Limits of this model
+35: - No public spec of the GDK's XMem attribute bits or D3D12.X coherence rules was available; [O] items reflect larp's reverse-engineered handling and may be incomplete.
+36: - Bandwidth classes (560 vs 336 GB/s) are not modelled on PC; this does not affect correctness.
+
+hook: PostToolUse
+hook: PostToolUse Completed
+web search: 
+web search: https://news.xbox.com/en-us/2020/03/16/xbox-series-x-tech/
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_search started
+mcp: context-mode/ctx_search (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'function S($f,$a,$b){$c=Get-Content -LiteralPath $f; for($i=$a;$i -le $b;$i++) { '"'{0}: {1}' -f "'$i,$c[$i-1] }}; $x='"'crates/larp-hle/src/modules/xmem.rs'; S "'$x 128 178; S $x 505 512; S $x 548 574; $g='"'crates/larp-gpu/src'; S \""'$g/resource.rs" 2687 2709; S "$g/resource.rs" 3354 3363; S "$g/copyback/readbacks.rs" 1 32; S "$g/poolheap.rs" 1 26; S "$g/cardmem.rs" 254 279; S "$g/host.rs" 14059 14095; S '"'crates/larp-gpu/d3d12ma/D3D12MemAlloc.h' 2542 2549; Get-Content knowledge/INDEX.md" in C:\Users\qperr\larp-amd
+ succeeded in 246ms:
+128: fn address_range(flags: u64) -> (usize, usize) {
+129:     let bits = match (flags & ADDRESS_32BIT, flags >> 12 & 7) {
+130:         (0, 0) => 40,
+131:         (0, field) => 47 - field,
+132:         _ => return (0, u32::MAX as usize),
+133:     };
+134:     (1 << 32, (1 << bits) - 1)
+135: }
+136: 
+137: pub extern "system" fn XMemVirtualAlloc(
+138:     base: *mut c_void,
+139:     size: usize,
+140:     kind: u32,
+141:     flags: u64,
+142:     protect: u32,
+143: ) -> *mut c_void {
+144:     let (asked_kind, asked_protect) = (kind, protect);
+145:     let (lowest, highest) = address_range(flags);
+146:     let mut requirements = MEM_ADDRESS_REQUIREMENTS {
+147:         LowestStartingAddress: lowest as *mut c_void,
+148:         HighestEndingAddress: highest as *mut c_void,
+149:         Alignment: if kind & (PAGES_2M | PAGES_64K_BIT) == PAGES_2M {
+150:             2 * MIB
+151:         } else {
+152:             0
+153:         },
+154:     };
+155:     let mut protect = match protect & HOST_PROTECTION {
+156:         0 => PAGE_NOACCESS,
+157:         p => p,
+158:     };
+159:     // A reservation of 64 KiB pages takes physical pages later
+160:     // (`XMemMapPhysicalPages`); on the host only a placeholder can.
+161:     // shortcut: committing part of such a reservation later would fail
+162:     // (the title's 23 calls never do); replace that part of the
+163:     // placeholder then.
+164:     let placeholder = kind & PAGES_64K == PAGES_64K && kind & MEM_COMMIT == 0;
+165:     if placeholder {
+166:         if kind & MEM_REPLACE_PLACEHOLDER != 0 {
+167:             // Part of a placeholder the title split: it stays one.
+168:             larp_gpu::regions::reserved(base as usize, size, asked_kind, flags, asked_protect, true);
+169:             return base;
+170:         }
+171:         protect = PAGE_NOACCESS;
+172:     }
+173:     let mut kind = kind & !(PAGES_2M | PAGES_64K_BIT);
+174:     // The write-combined heap is committed as the title allocates from it
+175:     // (`larp_gpu::wcdemand`), where its allocator's entries are hooked.
+176:     let on_demand = base.is_null() && larp_gpu::wcdemand::on_demand(asked_kind, flags, asked_protect);
+177:     if on_demand {
+178:         kind &= !MEM_COMMIT;
+505: /// The title's alias pool is the allocation of `count` physical pages (the
+506: /// count the build's hooks gave the title in place of the console's). The
+507: /// pool's targets and buffers live on the card only and neither the title
+508: /// nor the layer reads or writes their bytes in title memory
+509: /// (`larp_gpu::regions`), so its pages are a reserved section whose
+510: /// views stay uncommitted: addresses for the title to place resources at,
+511: /// and no memory. An access there all the same commits its page, with a
+512: /// warning that counts them. Call before the title runs.
+548:         use windows_sys::Win32::System::Memory::{MEM_MAPPED, VirtualQuery};
+549:         let page = at & !0xFFF;
+550:         // SAFETY: MEMORY_BASIC_INFORMATION is plain data.
+551:         let mut info: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
+552:         // SAFETY: queries the process's own address space into `info`.
+553:         let known = unsafe { VirtualQuery(page as *const c_void, &mut info, size_of::<MEMORY_BASIC_INFORMATION>()) } != 0;
+554:         if !known || info.Type != MEM_MAPPED || info.State != MEM_RESERVE {
+555:             return EXCEPTION_CONTINUE_SEARCH;
+556:         }
+557:         // SAFETY: a reserved page of a view of the pool's reserved section.
+558:         // The pool's pages are never marked in `Section`'s committed bits
+559:         // (`commit` returns at once for the pool), so none is left unset here
+560:         // for a later `commit` to trust.
+561:         if unsafe { VirtualAlloc(page as *const c_void, 0x1000, MEM_COMMIT, PAGE_READWRITE) }.is_null() {
+562:             return EXCEPTION_CONTINUE_SEARCH;
+563:         }
+564:         let n = ALIAS_POOL_TOUCHED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+565:         if n <= 8 || n.is_power_of_two() {
+566:             tracing::warn!(
+567:                 n,
+568:                 at = format_args!("{at:#x}"),
+569:                 code = format_args!("{:#x}", r.ExceptionAddress as usize),
+570:                 write = r.ExceptionInformation[0] == 1,
+571:                 "alias pool: the title accessed its memory, the page committed"
+572:             );
+573:         }
+574:         EXCEPTION_CONTINUE_EXECUTION
+2687: /// address the title mapped itself, `(address, desc1, initial barrier
+2688: /// layout, clear value, iid, out)`, as `CreatePlacedResourceX` with
+2689: /// enhanced barriers. GPU addresses are CPU addresses, so the resource is
+2690: /// a view of that memory. `D3D12_RESOURCE_DESC1` starts like the plain
+2691: /// description; its sampler feedback region is not needed.
+2692: pub(crate) extern "system" fn create_at_address(
+2693:     this: This,
+2694:     address: u64,
+2695:     desc: *const ResourceDesc,
+2696:     layout: u32,
+2697:     clear: *const c_void,
+2698:     iid: *const Iid,
+2699:     out: *mut This,
+2700: ) -> HRESULT {
+2701:     // SAFETY: the title passes a description (null is tolerated).
+2702:     let Some(&desc) = (unsafe { desc.as_ref() }) else {
+2703:         return E_INVALIDARG;
+2704:     };
+2705:     if address == 0 {
+2706:         return E_INVALIDARG;
+2707:     }
+2708:     if crate::mips::is_handle(address) {
+2709:         return at_handle(address, desc, layout, clear, iid, out);
+3354: extern "system" fn gpu_address(this: This) -> u64 {
+3355:     let r = resource(this);
+3356:     // (An object at a loaded handle answers with the handle: no title code
+3357:     // left standing asks a loaded texture's object for it, and one not found
+3358:     // faults on the value.)
+3359:     let at = r.data() as u64;
+3360:     // The console's GPU addresses fit in 40 bits; its ray-tracing builder
+3361:     // refuses others (diagnostics: which memory breaks that).
+3362:     #[cfg(feature = "diagnostics")]
+3363:     if at >> 40 != 0 && !matches!(r.backing, Backing::Handle(_)) {
+1: //! Readback objects: the buffers the title creates with the readback mark
+2: //! (bit 2 of the GPU's kind, `(mem_flags >> 3) & 2`) and a GPU-write bind,
+3: //! in either heap: the members of the readback rings `gbuf_readback_create`
+4: //! 0x141D40F90 makes. The GPU
+5: //! writes them
+6: //! (shaders through UAV views, copies into the ring's write slot), the
+7: //! title marks the write at its recording (`gbuf_readback_mark_written`,
+8: //! a frame stamp, no fence) and reads the member 2 to 3 frames later
+9: //! through `gbuf_readback_try_lock` (a `tex_lock` of mode 1, a Map for
+10: //! reading) [V].
+11: //!
+12: //! Each is the GPU's from its creation to its release (taken at
+13: //! `crate::wcheap::registering`): one card buffer, never refreshed from
+14: //! title memory, never asked about, snapshotted or compared. The ranges the
+15: //! lists of a submission declare written in it are copied behind the
+16: //! submission ([`copies`], in the list `super::behind` records) and land at
+17: //! the title's address once it has run ([`land`]), as the layer's own write.
+18: //! A read lock waits for nothing: it finds the newest copy landed, and is
+19: //! counted by what it finds ([`locked`]).
+20: //!
+21: //! The CPU writes one kind of them: the vfx triangle collection's members
+22: //! (`pass_vfx_triangle_collection_create_q`, 2000 x 4 B, GPU's kind 3),
+23: //! into which `sub_141F79B60` copies the CPU's records while it holds the
+24: //! read lock, before `sub_1401DB890` unlocks it; the next GPU use of the
+25: //! member reads them [V]. So at each lock's close title memory is compared
+26: //! with what the layer last left there (the last landing, or the last
+27: //! upload) and, where it differs, the whole member goes up to the card
+28: //! ahead of the next submission ([`closing`]).
+29: 
+30: use std::collections::{BTreeMap, VecDeque};
+31: use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+32: use std::sync::{Arc, Mutex, RwLock};
+1: //! The title's alias pool on the host: its resources' host copies share
+2: //! memory where the title has them share physical pages.
+3: //!
+4: //! The title's render targets, the other textures its passes write and its
+5: //! pass-lifetime buffers lie in one reservation, the alias pool, whose
+6: //! address pages show few physical pages: resources whose passes do not
+7: //! overlap are given the same pages.
+8: //! A drive as a Series S had 1,739 MiB of addresses over 360 MiB of pages.
+9: //! A host copy of memory of its own for each resource holds what the
+10: //! addresses come to, not what the pages do: 1,072 MiB for the 530
+11: //! resources used in one run, 1,645 for all 644.
+12: //!
+13: //! Here the pool's resources are placed in one heap, and two of them
+14: //! overlap in it only if the title has them share a physical page. That
+15: //! restriction is what makes the title's own records enough: the title
+16: //! takes a resource into use by a barrier from the undefined layout, with
+17: //! the discard flag or a clear behind it for a texture, and at that barrier
+18: //! puts every resource that shares a page with it back to undefined
+19: //! (`crate::barriers` passes them unchanged), which is what D3D12 asks of
+20: //! resources that share memory. Two resources the title does not have
+21: //! share get no such barriers between them, however far apart their passes
+22: //! are, so they never overlap here. The title's pages cannot be followed
+23: //! page by page: it gives a resource pages that are not next to each
+24: //! other, and a placed resource is one range of its heap. So the layer
+25: //! packs them itself under the restriction, which came to 387 MiB for
+26: //! those 530 resources and 476 for the 644.
+254: /// Whether the host copies of the title's alias pool share memory as the
+255: /// title's resources share pages (`crate::poolheap`): on a card whose
+256: /// budget is under [`SHARE_UNDER`]. Sharing saves memory and nothing else,
+257: /// so a card with room keeps a host copy of its own for each resource.
+258: /// `LARP_ALIAS_SHARE=1` or `0` says it for the run, whatever the card.
+259: pub(crate) fn share_pool() -> bool {
+260:     static ASKED: std::sync::LazyLock<Option<bool>> =
+261:         std::sync::LazyLock::new(|| match std::env::var("LARP_ALIAS_SHARE").as_deref() {
+262:             Ok("1") => Some(true),
+263:             Ok("0") => Some(false),
+264:             _ => None,
+265:         });
+266:     // By the first figures there are, and then for the run: the budget
+267:     // moves while the title runs, and a pool laid out is not taken apart.
+268:     static BY_BUDGET: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+269:     ASKED.unwrap_or_else(|| match BY_BUDGET.get() {
+270:         Some(&share) => share,
+271:         None => figures().is_some_and(|f| *BY_BUDGET.get_or_init(|| f.budget < SHARE_UNDER)),
+272:     })
+273: }
+274: 
+275: /// The budget under which the alias pool's host copies share memory
+276: /// ([`share_pool`]): as a Series S, with a host copy each, the layer held
+277: /// 9.4 to 9.7 GB on the card. (The system's budget is under the card's
+278: /// size: a card of 10 GB has about 9.)
+279: const SHARE_UNDER: u64 = 10 << 30;
+14059:     /// Both of the system's memory groups for this process, in bytes: for
+14060:     /// the card's own memory and then for the PC's memory shared with the
+14061:     /// card, the budget, the use, what could still be reserved and what
+14062:     /// is reserved (the layer reserves none).
+14063:     pub(crate) fn video_memory_groups(&self) -> Option<[[u64; 4]; 2]> {
+14064:         let adapter = self.adapter.as_ref()?;
+14065:         let mut own = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+14066:         let mut shared = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+14067:         // SAFETY: plain queries that fill our structures.
+14068:         unsafe {
+14069:             adapter
+14070:                 .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut own)
+14071:                 .ok()?;
+14072:             adapter
+14073:                 .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &mut shared)
+14074:                 .ok()?;
+14075:         }
+14076:         let all = |m: &DXGI_QUERY_VIDEO_MEMORY_INFO| {
+14077:             [m.Budget, m.CurrentUsage, m.AvailableForReservation, m.CurrentReservation]
+14078:         };
+14079:         Some([all(&own), all(&shared)])
+14080:     }
+14081: 
+14082:     /// Logs [`Self::video_memory_groups`], with `when` it is said.
+14083:     pub(crate) fn log_video_memory(&self, when: &str) {
+14084:         let Some([own, shared]) = self.video_memory_groups() else {
+14085:             return;
+14086:         };
+14087:         tracing::debug!(
+14088:             "video memory as the system counts it, {}: the card's own: budget {} MB, in use {} MB, {} MB could still be \
+14089:              reserved, {} MB reserved; the PC's shared with the card: budget {} MB, in use {} MB, {} MB could still be \
+14090:              reserved, {} MB reserved",
+14091:             when,
+14092:             own[0] >> 20,
+14093:             own[1] >> 20,
+14094:             own[2] >> 20,
+14095:             own[3] >> 20,
+2542: 
+2543: UINT64 freeBytes = videoMemBudget.BudgetBytes - videoMemBudget.UsageBytes;
+2544: gameStreamingSystem->SetAvailableFreeMemory(freeBytes);
+2545: \endcode
+2546: 
+2547: \par Implementation detail
+2548: DXGI interface offers function `IDXGIAdapter3::QueryVideoMemoryInfo` that queries the current memory usage and budget.
+2549: This library automatically makes use of it when available (when you use recent enough version of the DirectX SDK).
+# Reviewed mission memory
+
+Historical index. Run `python tools/optimization/rag.py memory` for live validity.
+Reviewed ranges are evidence, not proof of exhaustive file coverage.
+
+## architecture
+
+- [M01](missions/M01.json) �?" Workspace = 10 library crates + 1 binary (apps/larp, CLI 'larp'). Foundation crates: larp-core (config, repo-write policy, logging, i18n, pad) used by nearly every crate; larp-pe (read-only PE32+/import-lib parser) used by app, loader and hle; larp-tracy (Tracy macros that compile to nothing without the feature) used by app, loader, hle, gpu, shader, pipeline. Runtime flow of `larp run --execute`: larp-loader prepares/maps the original x86-64 Xbox PE natively (using larp-pe layout), larp-hle resolves imports (own modules > host pass-through > stub), app installs title-specific hooks (larp-game data) then spawns the title main thread. The title calls our D3D12.X objects (larp-gpu) directly through vtables; with put-limits at zero every list command is a call into list.rs. Draw/dispatch/mesh entries go through with_state (per-list Mutex<State>) -> draw.rs prepare/bind (redundant-state elision already present) -> host D3D12 list; other commands such as barriers call host_list and the host list directly without that mutex. Queue execute -> Host::submit (global submission lock, settle/sweep/deferred title-memory refreshes) -> host ExecuteCommandLists; present releases held work. Shaders are translated by larp-shader and host pipelines made on a background worker pool, cached on disk via larp-pipeline; a draw whose pipeline is not made can wait on the title thread within a shared per-frame budget (default 500 ms, may build the graphics pipeline in place) and is dropped if still not ready. Application sources at HEAD are identical to baseline 6b5c936 and upstream/main has no commits beyond HEAD. Hot-path candidates and any frame-time/visual effects of pipeline waits are static hypotheses only; nothing was measured. Coverage gaps: no benches; list.rs, queue.rs, primitive.rs have no unit tests; draw.rs has two tests (one ignored, needs D3D12). ([review](reviews/M01.json))
+
+## larp-gpu
+
+- [M02](missions/M02.json) �?" larp-gpu memory management at HEAD (application sources identical to baseline 6b5c936; upstream/main has no commits beyond HEAD, so there are no upstream fixes to duplicate) already has many memory optimizations. Placed-buffer suballocation from 128 MiB heaps (heaps.rs) uses fullest-heap-first selection, coalesces freed pieces and keeps one spare empty heap per kind. Streamed textures go into D3D12MA heaps with 4 KiB placement for small textures (texheap.rs). Ray-tracing and geometry buffers are reserved (sparse) buffers mapped in 64 KiB-tile chunks; mapping calls are batched per (resource, heap), and a chunk is unmapped after it has gone unused for 2 s (sparse.rs). The alias pool's host copies share heap memory on cards with a budget under 10 GiB (poolheap.rs, cardmem.rs). One card budget governs everything: target = budget minus max(1/16, 256 MiB), copies may be placed on the card only below 4/5 of the budget (cardmem.rs). Kept (unused, complete) mip textures form an LRU cache that Store::trim shrinks, at most once per frame, until texture-heap free space plus recently dropped bytes covers use + reserve - target; an optional LARP_KEPT_MIPS_MB cap exists because free space counts unusable holes (#889) (mips.rs). Per-pool VRAM/RAM accounting is always on (hostmem.rs). Uploads use 16 MiB arenas (staging.rs). Host copies of title memory are refreshed per 64 KiB page using write-watch (watch.rs, shadow.rs). Snapshot buffers are pooled for reuse (shadow.rs). Copies in card memory keep a buffer of hashes, not a full-size twin (host.rs). The by-address directory lives in card memory and refreshes skip copies idle for 8 frames (memory.rs). Readback reads never wait on a fence (copyback.rs). Streamed geometry pieces (pieces.rs) sit in 256 MiB reserved buffers mapped in 4 MiB chunks only where pieces lie. They are placed first fit, uploaded from the arena's system copy on the making thread (256 MiB waiting bound), and their space is reused only after in-flight submissions finish; large buffers are never released. The graphics heap (heapfeed.rs) is one card-resident copy fed only from title write announcements through reused staging arenas, with no readback or compare. GPU-owned write-combined-heap buffers (wcheap.rs: UAV/copy-destination binds, taken at creation) have card copies that are never refreshed, snapshotted, compared or written back; they get whole-buffer uploads at creation and each write-lock close through reused staging arenas, and are untaken at release. Readback objects (copyback/readbacks.rs) are also GPU-owned: only declared-written ranges are copied behind their writers into up to 4 reused read-back buffers per object, and land in title memory after completion without fence waits; CPU writes are found by whole-object hashing at lock close. Ray-tracing memory (rt.rs) uses reserved 64 KiB-chunk blocks released at the title's free behind in-flight work, and 4 MiB heap-placed slabs of 256 B leases for prebuilt structures, whose leases return only after every top level and list that could name them is gone. Candidates below are static hypotheses only; nothing was measured or benchmarked. ([review](reviews/M02.json))
+
+
+hook: PostToolUse
+hook: PostToolUse Completed
+web search: 
+web search: Xbox Series X 13.5 GB games 7.5 2020 memory Digital Foundry Paternoster ISSCC memory interleave ...
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'function S($f,$a,$b){$c=Get-Content -LiteralPath $f; for($i=$a;$i -le $b;$i++) { '"'{0}: {1}' -f "'$i,$c[$i-1] }}; $x='"'crates/larp-hle/src/modules/xmem.rs'; S "'$x 1 4; S $x 42 51; S $x 174 258; S $x 518 548; S $x 825 846; rtk git log -3 --oneline upstream/main -- crates/larp-hle/src/modules/xmem.rs crates/larp-gpu/src/resource.rs crates/larp-gpu/src/cardmem.rs crates/larp-gpu/src/host.rs crates/larp-gpu/src/copyback/readbacks.rs crates/larp-gpu/src/poolheap.rs; rtk git log --all --oneline -- knowledge/vuma/V01.md' in C:\Users\qperr\larp-amd
+ succeeded in 214ms:
+1: //! `xmem.dll`: console memory, served from host memory. The GPU side works
+2: //! from CPU addresses (unified memory), so memory types and bandwidth
+3: //! classes change nothing here; what constrains addresses (alignment,
+4: //! 2 MiB pages, address-bit limits) is honoured.
+42: /// privilege.
+43: const PAGES_2M: u32 = 0x2000_0000;
+44: /// With `PAGES_2M`: 64 KiB pages; the host reads it as AWE memory.
+45: const PAGES_64K_BIT: u32 = 0x40_0000;
+46: const PAGES_64K: u32 = PAGES_2M | PAGES_64K_BIT;
+47: /// The host's protection constants and `PAGE_GUARD`. Above them the console
+48: /// adds GPU access bits (0x800-0x40000). Write-combining and uncached are
+49: /// dropped too: our GPU side reads this memory through the CPU.
+50: const HOST_PROTECTION: u32 = 0x1ff;
+51: /// XMem flags of memory both processors reach: all of ours.
+174:     // The write-combined heap is committed as the title allocates from it
+175:     // (`larp_gpu::wcdemand`), where its allocator's entries are hooked.
+176:     let on_demand = base.is_null() && larp_gpu::wcdemand::on_demand(asked_kind, flags, asked_protect);
+177:     if on_demand {
+178:         kind &= !MEM_COMMIT;
+179:     }
+180:     if placeholder {
+181:         kind |= MEM_RESERVE | MEM_RESERVE_PLACEHOLDER;
+182:     }
+183:     let mut parameter = MEM_EXTENDED_PARAMETER::default();
+184:     parameter.Anonymous1._bitfield = MemExtendedParameterAddressRequirements as u64;
+185:     parameter.Anonymous2.Pointer = (&raw mut requirements).cast();
+186:     // Address requirements apply to reservations at an address of our choice.
+187:     let constrained = base.is_null();
+188:     if constrained {
+189:         kind |= MEM_RESERVE;
+190:         // The GPU side copies only the pages the title wrote since its last
+191:         // copy (`larp_gpu`, decision 0007); placeholders cannot be
+192:         // watched (their physical-page views are copied whole).
+193:         if kind & MEM_RESERVE_PLACEHOLDER == 0 {
+194:             kind |= MEM_WRITE_WATCH;
+195:         }
+196:     }
+197:     // SAFETY: the title's own arguments, cleaned of console bits; the
+198:     // parameter points at `requirements`, which outlives the call.
+199:     let mut at = unsafe {
+200:         VirtualAlloc2(
+201:             GetCurrentProcess(),
+202:             base,
+203:             size,
+204:             kind,
+205:             protect,
+206:             if constrained {
+207:                 &mut parameter
+208:             } else {
+209:                 std::ptr::null_mut()
+210:             },
+211:             constrained.into(),
+212:         )
+213:     };
+214:     if at.is_null() && constrained && flags & ADDRESS_32BIT != 0 && release_low4g_cushion() {
+215:         // SAFETY: same arguments, retrying into the freshly freed low-4GiB cushion.
+216:         at = unsafe {
+217:             VirtualAlloc2(
+218:                 GetCurrentProcess(),
+219:                 base,
+220:                 size,
+221:                 kind,
+222:                 protect,
+223:                 &mut parameter,
+224:                 1,
+225:             )
+226:         };
+227:     }
+228:     if at.is_null() {
+229:         let error = std::io::Error::last_os_error();
+230:         tracing::warn!(
+231:             base = format_args!("{base:p}"),
+232:             size,
+233:             size_mb = size / MIB,
+234:             asked_kind = format_args!("{asked_kind:#x}"),
+235:             kind = format_args!("{kind:#x}"),
+236:             flags = format_args!("{flags:#x}"),
+237:             lowest = format_args!("{lowest:#x}"),
+238:             highest = format_args!("{highest:#x}"),
+239:             %error,
+240:             "XMemVirtualAlloc: failed"
+241:         );
+242:         if base.is_null() && flags & ADDRESS_32BIT != 0 {
+243:             log_low4g_map();
+244:         }
+245:     } else if base.is_null() {
+246:         tracing::debug!(
+247:             size,
+248:             kind = format_args!("{kind:#x}"),
+249:             flags = format_args!("{flags:#x}"),
+250:             at = format_args!("{at:p}"),
+251:             "XMemVirtualAlloc: placed by the host"
+252:         );
+253:     }
+254:     if !at.is_null() {
+255:         larp_gpu::regions::reserved(at as usize, size, asked_kind, flags, asked_protect, !base.is_null());
+256:     }
+257:     if on_demand && !at.is_null() {
+258:         larp_gpu::wcdemand::reserved(at as usize, size, protect);
+518:     };
+519:     unsafe extern "system" fn touched(info: *mut EXCEPTION_POINTERS) -> i32 {
+520:         // SAFETY: the system passes the exception being dispatched.
+521:         let r = unsafe { &*(*info).ExceptionRecord };
+522:         if r.ExceptionCode != EXCEPTION_ACCESS_VIOLATION as NTSTATUS || r.NumberParameters < 2 || r.ExceptionInformation[0] > 1 {
+523:             return EXCEPTION_CONTINUE_SEARCH;
+524:         }
+525:         let at = r.ExceptionInformation[1];
+526:         // Whether the page is the pool's is read from the host's own record
+527:         // of it, with no lock: the mapping table is held across a whole
+528:         // change of mapping, a wait for readers included, and a fault passed
+529:         // on while it is held is one no later handler serves: the process
+530:         // dies. A reserved page of a mapped view, outside a change of
+531:         // mapping, is a page of the pool:
+532:         // - only this module of the layer makes sections
+533:         //   (`XMemAllocatePhysicalPages`), so a mapped view of ours is a
+534:         //   view of physical pages (a reserved page of a mapped view made
+535:         //   by another library in the process is committed as well, and
+536:         //   warned of below as the pool's: the address it names tells);
+537:         // - a section committed whole has no reserved page;
+538:         // - a section made reserved because it could not be committed whole
+539:         //   has every page of a view committed (`commit`) before the change
+540:         //   that maps it ends, or the view is taken away again;
+541:         // - during a change, a fault inside it is waited out by
+542:         //   `larp_gpu::title_memory_remapping`'s handler, which is registered
+543:         //   after this one (at the first change; this one before the title
+544:         //   runs) and so is called first.
+545:         // The state test also keeps a committed page, whatever protection
+546:         // another part of the layer set on it, from being committed again
+547:         // read-write: its fault is not this handler's.
+548:         use windows_sys::Win32::System::Memory::{MEM_MAPPED, VirtualQuery};
+825:     // Every page of a section committed whole is committed.
+826:     let committed = (0..n.div_ceil(64)).map(|_| std::sync::atomic::AtomicU64::new(if whole { u64::MAX } else { 0 })).collect();
+827:     let section = Arc::new(Section(handle, committed, size, Mutex::default(), pool));
+828:     let mut physical = physical();
+829:     let first = physical.next_page;
+830:     physical.next_page += n * FRAMES;
+831:     for index in 0..n {
+832:         let number = first + index * FRAMES;
+833:         physical.pages.insert(number, Page { section: section.clone(), place: None });
+834:         // SAFETY: the title passes room for `n` page numbers.
+835:         unsafe { pages.add(index).write(number) };
+836:     }
+837:     1
+838: }
+839: 
+840: /// Page numbers count 4 KiB frames, so a 64 KiB page's is a multiple of
+841: /// 16: the title keeps them as 21-bit `number >> 4` and rebuilds
+842: /// them with `<< 4` (128 GiB of pages at most).
+843: const FRAMES: usize = PAGE >> 12;
+844: 
+845: /// Pages still mapped stay readable through their views until unmapped.
+846: pub extern "system" fn XMemFreePhysicalPages(n: usize, pages: *const usize) -> BOOL {
+b53f699 fix(gpu): reserve the local placement budget atomically (pull request 727)
+be97eb5 sparse: the graphics queue goes behind the copies sent so far before it maps or unmaps tiles of the pieces' b...
+4dad2cf xefg: hold the tagged depth and motion vectors until the list ran, exact COPY_SOURCE for the HUD-less picture...
+
+
+hook: PostToolUse
+hook: PostToolUse Completed
+codex
+The source confirms the readback timing and budget-log threshold. I also found that the alias-pool switch uses the first available budget and honors an explicit off override, which the table currently omits.
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git grep -n -E 'write.watch|hash' -- crates/larp-gpu/src/watch.rs crates/larp-gpu/src/shadow.rs | Select-Object -First 24; git grep -n -E 'fn (land|locked)|completed|is_finished|fence' -- crates/larp-gpu/src/copyback/readbacks.rs crates/larp-gpu/src/copyback.rs | Select-Object -First 35; git grep -n -E 'fn on_demand|fn reserved' -- crates/larp-gpu/src/wcdemand.rs; git grep -n 'enum Backing\\|fn data(&self)' -- crates/larp-gpu/src/resource.rs; rtk git diff --name-only upstream/main HEAD -- crates/larp-gpu crates/larp-hle" in C:\Users\qperr\larp-amd
+ succeeded in 193ms:
+crates/larp-gpu/src/shadow.rs:66:    /// Per page of title memory from `start`'s on: the write-watch asking
+crates/larp-gpu/src/shadow.rs:69:    /// Whether the memory is write-watched: unknown, yes, no.
+crates/larp-gpu/src/shadow.rs:208:/// a settle: the copy not write-watched, the journal could not say what
+crates/larp-gpu/src/shadow.rs:247:/// smaller buffers are then found by the card's hashes too, and with that
+crates/larp-gpu/src/shadow.rs:278:/// The bytes of the hashes kept on the card for a copy of `size` bytes: 16
+crates/larp-gpu/src/shadow.rs:281:pub(crate) fn card_hash_bytes(size: u64) -> u64 {
+crates/larp-gpu/src/shadow.rs:331:/// shaders read it in the card's memory. Nothing is staged, hashed or sent.
+crates/larp-gpu/src/shadow.rs:638:/// store, and nothing excludes it (title writes to write-watched memory
+crates/larp-gpu/src/shadow.rs:665:/// between runs are not written, so the kernel's write watch marks only
+crates/larp-gpu/src/shadow.rs:1485:                CARD_BYTES[1].fetch_sub(card_hash_bytes(card.size), Ordering::Relaxed);
+crates/larp-gpu/src/shadow.rs:1775:    /// Whether the memory behind the copy turned out not to be write-watched:
+crates/larp-gpu/src/shadow.rs:1904:    /// guards or the write watch ([`Shadow::take_exact`]): a root view read
+crates/larp-gpu/src/shadow.rs:2579:    /// from the write-watch journal alone, as the submission's one asking
+crates/larp-gpu/src/shadow.rs:2583:    /// is not write-watched, 1 the submission's asking did not cover the
+crates/larp-gpu/src/shadow.rs:2584:    /// range (view memory that is guarded and not write-watched), 2 the
+crates/larp-gpu/src/shadow.rs:2666:            // of view memory, which is guarded and not write-watched, and
+crates/larp-gpu/src/shadow.rs:2756:    /// write-watched). Returns the bytes copied.
+crates/larp-gpu/src/shadow.rs:2865:    /// write watch or the guards; a final range that covers a whole page
+crates/larp-gpu/src/shadow.rs:3172:            CARD_BYTES[1].fetch_add(card_hash_bytes(card.size), Ordering::Relaxed);
+crates/larp-gpu/src/shadow.rs:3185:    /// as the card's hashing takes them.
+crates/larp-gpu/src/shadow.rs:3900:            // Diagnostics builds' check hashes what goes up: read beside,
+crates/larp-gpu/src/shadow.rs:3921:            // card, hashed beside (the upload memory is write-combined).
+crates/larp-gpu/src/shadow.rs:4716:/// MB copied per frame against 120 MB, 7,087 write-watch askings against
+crates/larp-gpu/src/watch.rs:3://! with write watching (`larp-hle` xmem), so the kernel keeps a dirty bit
+crates/larp-gpu/src/copyback.rs:19://! frame after recording their write, with no fence (the exposure targets
+crates/larp-gpu/src/copyback.rs:39://! (`gbuf_readback_try_lock`, 2 to 3 frames after the mark, no fence) waits
+crates/larp-gpu/src/copyback/readbacks.rs:8://! a frame stamp, no fence) and reads the member 2 to 3 frames later
+crates/larp-gpu/src/copyback/readbacks.rs:489:pub(crate) fn land(backs: Vec<Back>) {
+crates/larp-gpu/src/copyback/readbacks.rs:553:pub(crate) fn locked(rb: &Readback, read: bool) {
+crates/larp-gpu/src/wcdemand.rs:70:pub fn on_demand(kind: u32, flags: u64, protect: u32) -> bool {
+crates/larp-gpu/src/wcdemand.rs:76:pub fn reserved(base: usize, len: usize, protect: u32) {
+crates/larp-gpu/src/resource.rs:1078:enum Backing {
+crates/larp-gpu/src/resource.rs:2400:    fn data(&self) -> *mut u8 {
+
+hook: PostToolUse
+hook: PostToolUse Completed
+web search: 
+web search: 13.5GB games gives us Xbox Series X Andrew Goossen Digital Foundry 10GB gpu optimal 3.5GB eurogamer March
+web search: 
+web search: https://www.eurogamer.net/digitalfoundry-2020-inside-xbox-series-x-full-specs
+codex
+{
+  "verdict": "CHANGES_REQUESTED",
+  "summary": "V01 needs corrections to its coherence claims, allocation and alias-pool descriptions, and hardware attribution. I verified the requested HEAD and compared the application source with the local upstream/main ref. The source matches upstream, and V01 introduces no code or performance changes. The game was not run and no files were modified.",
+  "findings": [
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V01.md",
+      "line": 19,
+      "description": "The hypothesis predicts that the console GPU would see a CPU write made before the GPU read. That timing alone establishes neither ordering nor cache visibility. The table at lines 29–30 also states copy-free access as a general console property, although section 3 limits it to resources both processors can access.",
+      "fix": "Keep the PC mirror hazard labelled [H]. Make the console comparison conditional on both processors accessing the same backing and the CPU write being ordered and visible before the GPU read. Apply the same shared-backing condition to both table rows. [D3D12 mapping and synchronization](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12resource-map), [Microsoft UMA guidance](https://learn.microsoft.com/en-us/windows/win32/direct3d12/default-texture-mapping)"
+    },
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V01.md",
+      "line": 31,
+      "description": "The table gives the wrong result when LARP_ALIAS_SHARE=0 and the local budget is under 10 GiB. cardmem.rs:254–279 gives explicit 0 and 1 precedence and caches the decision from the first available budget figures for the run.",
+      "fix": "Describe the shared heap as selected by LARP_ALIAS_SHARE=1 or, absent an explicit override, by a first available local budget below 10 GiB. State that LARP_ALIAS_SHARE=0 forces separate backing."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 6,
+      "description": "The cited Xbox Wire hardware table supports the installed memory, bandwidth figures, and raw SSD throughput. It gives no 13.5 GB title allocation figure. [Xbox Wire hardware specifications](https://news.xbox.com/en-us/2020/03/16/xbox-series-x-tech/)",
+      "fix": "Cite a public source that explicitly reports the title allocation of 10 GB GPU-optimal plus 3.5 GB standard memory. [Public reporting of the title allocation](https://gamingbolt.com/xbox-series-x-allocates-13-5-gb-of-memory-to-games)"
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 12,
+      "description": "The cited range omits the conditions under which the address requirements reach the host. xmem.rs:183–212 passes them only for a null base, xmem.rs:180–182 sets the host placeholder flags, and xmem.rs:254–258 records successful host allocations. Line 168 covers the split-placeholder early return.",
+      "fix": "Scope the bounds and alignment to host-chosen addresses and extend the citations to cover placeholder creation and successful allocation tracking."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 14,
+      "description": "After the preceding bullet defines physical pages as 64 KiB, “commits the touched page” implies the same granularity. The handler at xmem.rs:548–573 commits a 4 KiB host page and logs only the first eight successful commits and subsequent power-of-two counts.",
+      "fix": "Specify a 4 KiB host-page commit and a rate-limited warning."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 22,
+      "description": "The upload-heap references do not establish this machine's PCIe 4.0 x16 capability. AMD lists the RX 9070 as PCIe 5.0 x16 and the 5950X as Gen 4, with platform generation and lane count depending on the motherboard and chipset. [AMD RX 9070 specifications](https://www.amd.com/en/products/graphics/desktops/radeon/9000-series/amd-radeon-rx-9070.html), [AMD Ryzen 5000 datasheet](https://www.amd.com/content/dam/amd/en/documents/products/processors/ryzen/5000/amd-ryzen-5000-datasheet.pdf)",
+      "fix": "Report the sourced component capabilities and retain the negotiated-link caveat. Give a machine-specific x16 capability only with motherboard and slot evidence."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 36,
+      "description": "The cited XMem source establishes that the layer ignores bandwidth classes for host allocation. It does not establish that omitting them has no effect on correctness across the workload.",
+      "fix": "Limit the statement to the observed allocation behavior and remove the correctness guarantee."
+    }
+  ]
+}
+hook: Stop
+hook: Stop
+hook: Stop Completed
+hook: Stop Completed
+tokens used
+66 228

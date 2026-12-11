@@ -1,0 +1,56 @@
+{
+ "verdict": "CHANGES_REQUESTED",
+ "summary": "V01 needs corrections to its coherence claims, allocation and alias-pool descriptions, and hardware attribution. I verified the requested HEAD and compared the application source with the local upstream/main ref. The source matches upstream, and V01 introduces no code or performance changes. The game was not run and no files were modified.",
+ "findings": [
+  {
+   "severity": "medium",
+   "path": "knowledge/vuma/V01.md",
+   "line": 19,
+   "description": "The hypothesis predicts that the console GPU would see a CPU write made before the GPU read. That timing alone establishes neither ordering nor cache visibility. The table at lines 29–30 also states copy-free access as a general console property, although section 3 limits it to resources both processors can access.",
+   "fix": "Keep the PC mirror hazard labelled [H]. Make the console comparison conditional on both processors accessing the same backing and the CPU write being ordered and visible before the GPU read. Apply the same shared-backing condition to both table rows. [D3D12 mapping and synchronization](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12resource-map), [Microsoft UMA guidance](https://learn.microsoft.com/en-us/windows/win32/direct3d12/default-texture-mapping)"
+  },
+  {
+   "severity": "medium",
+   "path": "knowledge/vuma/V01.md",
+   "line": 31,
+   "description": "The table gives the wrong result when LARP_ALIAS_SHARE=0 and the local budget is under 10 GiB. cardmem.rs:254–279 gives explicit 0 and 1 precedence and caches the decision from the first available budget figures for the run.",
+   "fix": "Describe the shared heap as selected by LARP_ALIAS_SHARE=1 or, absent an explicit override, by a first available local budget below 10 GiB. State that LARP_ALIAS_SHARE=0 forces separate backing."
+  },
+  {
+   "severity": "low",
+   "path": "knowledge/vuma/V01.md",
+   "line": 6,
+   "description": "The cited Xbox Wire hardware table supports the installed memory, bandwidth figures, and raw SSD throughput. It gives no 13.5 GB title allocation figure. [Xbox Wire hardware specifications](https://news.xbox.com/en-us/2020/03/16/xbox-series-x-tech/)",
+   "fix": "Cite a public source that explicitly reports the title allocation of 10 GB GPU-optimal plus 3.5 GB standard memory. [Public reporting of the title allocation](https://gamingbolt.com/xbox-series-x-allocates-13-5-gb-of-memory-to-games)"
+  },
+  {
+   "severity": "low",
+   "path": "knowledge/vuma/V01.md",
+   "line": 12,
+   "description": "The cited range omits the conditions under which the address requirements reach the host. xmem.rs:183–212 passes them only for a null base, xmem.rs:180–182 sets the host placeholder flags, and xmem.rs:254–258 records successful host allocations. Line 168 covers the split-placeholder early return.",
+   "fix": "Scope the bounds and alignment to host-chosen addresses and extend the citations to cover placeholder creation and successful allocation tracking."
+  },
+  {
+   "severity": "low",
+   "path": "knowledge/vuma/V01.md",
+   "line": 14,
+   "description": "After the preceding bullet defines physical pages as 64 KiB, “commits the touched page” implies the same granularity. The handler at xmem.rs:548–573 commits a 4 KiB host page and logs only the first eight successful commits and subsequent power-of-two counts.",
+   "fix": "Specify a 4 KiB host-page commit and a rate-limited warning."
+  },
+  {
+   "severity": "low",
+   "path": "knowledge/vuma/V01.md",
+   "line": 22,
+   "description": "The upload-heap references do not establish this machine's PCIe 4.0 x16 capability. AMD lists the RX 9070 as PCIe 5.0 x16 and the 5950X as Gen 4, with platform generation and lane count depending on the motherboard and chipset. [AMD RX 9070 specifications](https://www.amd.com/en/products/graphics/desktops/radeon/9000-series/amd-radeon-rx-9070.html), [AMD Ryzen 5000 datasheet](https://www.amd.com/content/dam/amd/en/documents/products/processors/ryzen/5000/amd-ryzen-5000-datasheet.pdf)",
+   "fix": "Report the sourced component capabilities and retain the negotiated-link caveat. Give a machine-specific x16 capability only with motherboard and slot evidence."
+  },
+  {
+   "severity": "low",
+   "path": "knowledge/vuma/V01.md",
+   "line": 36,
+   "description": "The cited XMem source establishes that the layer ignores bandwidth classes for host allocation. It does not establish that omitting them has no effect on correctness across the workload.",
+   "fix": "Limit the statement to the observed allocation behavior and remove the correctness guarantee."
+  }
+ ]
+}
+VERDICT CHANGES_REQUESTED (V01-r2)

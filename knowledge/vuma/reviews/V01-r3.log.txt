@@ -1,0 +1,318 @@
+started 2026-12-11T00:00:04.427338+00:00
+exit 0
+--- stdout ---
+{
+  "verdict": "CHANGES_REQUESTED",
+  "summary": "V01 needs corrections to its descriptions of mirror refresh, memory placement, readback, and allocation handling. The cited application source at the reviewed HEAD matches the local upstream/main baseline. The review was read-only and did not run the game.",
+  "findings": [
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V01.md",
+      "line": 29,
+      "description": "The table describes forward mirror refresh as “write-watch/hash,” while section 3 names only write-watch. Physical-page views use write guards because they cannot be write-watched, and untracked ranges can be copied whole. The card hashes cited by M02 are used for GPU-to-CPU change detection. See watch.rs:1–26, shadow.rs:2966–3008, and host.rs:7944.",
+      "fix": "Use the same description in section 3 and the table: refresh tracks 64 KiB units via write-watch or write guards and can copy whole ranges when tracking is unavailable."
+    },
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V01.md",
+      "line": 32,
+      "description": "The table presents card copies as uniformly backed by VRAM. Small title-buffer mirrors stay in system RAM, and budget policy can also keep eligible mirrors there. See shadow.rs:201–205 and cardmem.rs:236–245.",
+      "fix": "State that GPU-accessible mirrors can live in system RAM or VRAM. Attribute additional VRAM use to the mirrors placed in VRAM."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 18,
+      "description": "The read lock exposes current title memory, which can include CPU edits or have no landed GPU copy yet. It skips waiting for GPU completion, but its bookkeeping takes the in-flight mutex. See copyback/readbacks.rs:21–28 and 550–569.",
+      "fix": "Say the read lock exposes current title memory without waiting for GPU completion. Keep the table's no-fence-wait statement scoped to the title-side read lock."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 12,
+      "description": "The original allocation arguments reach the write-combined heap's eligibility check only for a null base. On successful on-demand reservation, the commit setup receives the masked host protection. See xmem.rs:155–176 and 254–258 and wcdemand.rs:68–79.",
+      "fix": "Distinguish the original arguments used for region tracking and null-base eligibility from the host protection retained for later commits."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 22,
+      "description": "“Ryzen 5000 PCIe 4.0” generalizes a capability of the 5950X to a family that also includes PCIe 3.0 models. [AMD Ryzen 9 5950X specifications](https://www.amd.com/en/products/processors/desktops/ryzen/5000-series/amd-ryzen-9-5950x.html), [AMD Ryzen 5 5600G specifications](https://www.amd.com/en/support/downloads/drivers.html/processors/ryzen/ryzen-5000-series/amd-ryzen-5-5600g.html)",
+      "fix": "Name the Ryzen 9 5950X specifically and retain the qualification that the negotiated link was not captured."
+    }
+  ]
+}
+
+--- stderr ---
+WARNING: This thread is configured to ask a human for approval. `codex exec` runs non-interactively and immediately rejects approval requests it receives.
+- To review requests yourself, run this turn from the TUI.
+- To change the thread's saved reviewer, pass `--config 'approvals_reviewer="auto_review"'` to `codex exec resume`.
+- To disable approval prompts for this and future turns, pass `--config 'approval_policy="never"'` to `codex exec resume`.
+OpenAI Codex v0.175.0
+--------
+workdir: C:\Users\qperr\larp-amd
+model: gpt-6.2-sol
+provider: openai
+approval: on-request
+sandbox: read-only
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a26266-5a2e-7a71-a222-9b1bafa27b1e
+--------
+user
+You are an independent reviewer (read-only). Repository: C:\Users\qperr\larp-amd, branch optimization, HEAD 151635be97831d3e0a16b689225b543e360aa9f6.
+Unit under review: V01. Verify claims against exact source, git history and the files named below; do not trust the author.
+Check as applicable: functional correctness, memory coherence, CPU/GPU races, aliasing, barriers/fences, resource lifetime,
+deadlocks, performance and graphical regressions, measurement validity, and duplication of upstream (upstream/main) work.
+Do not modify files, do not run the game, do not commit. RAG (python tools/optimization/rag.py) is optional; source wins.
+Return APPROVED with zero findings only if the unit is correct and its claims are supported; otherwise CHANGES_REQUESTED
+with actionable findings (path and line when applicable; line 0 if none).
+
+--- Author context ---
+Unit V01 (standard): Xbox Series X memory model vs PC with discrete GPU, documentation only.
+File under review: knowledge/vuma/V01.md. No code changes.
+Check: every [O] claim against the cited source lines (crates/larp-hle/src/modules/xmem.rs, crates/larp-gpu/src/host.rs, crates/larp-gpu/d3d12ma/D3D12MemAlloc.h, knowledge/INDEX.md M02 summary); that [D] claims are standard public facts attributed to the linked public sources (you may not have web access: judge plausibility and flag anything that looks wrong or unsourced); that hypotheses are labelled [H]; that no confidential SDK content is presented; that the PC/console differences table is consistent with sections 1-4. Keep the review proportionate: this is a compact reference, not an exhaustive spec.
+
+Round 2 — all 9 findings of V01-r1 addressed: section 3 now cites D3D12 ordering rules and limits the copy-free statement; the staleness hazard is [H] and scoped to writes after the layer's refresh; the readback protocol is described from copyback/readbacks.rs:1-28 (frame stamp, no fence); the table shows both alias-pool paths (separate copies vs shared heap, poolheap.rs:1-26, cardmem.rs:254-279); address convention cites resource.rs; XMemVirtualAlloc behaviour cites xmem.rs:128-176; alias-pool on-demand commit noted; ReBAR scoped to desktop discrete GPU upload heaps + GPUUploadHeapSupported, PCIe link not captured; over-budget effects listed as paging/demotion/stalls/failures; DEBUG change log threshold 256 MiB stated; AnandTech link removed, Velocity Architecture article cited.
+
+Round 3 — all 7 findings of V01-r2 addressed: console comparison made conditional on shared backing + ordered/visible write (section 3 [H] and both table rows); alias-pool selection precedence (LARP_ALIAS_SHARE=0/1 override, else first budget < 10 GiB, cached) ; 13.5 GB cited to public reporting, not the Xbox Wire table; XMemVirtualAlloc bounds scoped to null base with citations 128-258 (placeholder flags 180-182, write-watch 186-195, tracking 254-258); 4 KiB commit and rate-limited warning; PCIe component capabilities sourced, negotiated link not captured; bandwidth-class statement limited to observed allocation behaviour.
+
+hook: SessionStart
+hook: SessionStart Completed
+hook: UserPromptSubmit
+hook: UserPromptSubmit
+hook: UserPromptSubmit Completed
+hook: UserPromptSubmit Completed
+codex
+I’ll verify V01 against the cited source and Git history, then check the public references and the comparison table for consistency.
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_resume started
+mcp: context-mode/ctx_resume (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'Get-Content C:/Users/qperr/.codex/RTK.md; $i=0; Get-Content knowledge/vuma/V01.md | ForEach-Object { '"'{0}: {1}' -f (++"'$i), $_ }' in C:\Users\qperr\larp-amd
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'rtk git status --short --branch; git rev-parse HEAD upstream/main; rtk git log -6 --oneline --all -- knowledge/vuma/V01.md; git ls-files knowledge/vuma/V01.md' in C:\Users\qperr\larp-amd
+ succeeded in 66ms:
+<!-- rtk-owned: written by `rtk init --codex`, removed by `rtk init --codex --uninstall` -->
+
+# Command output
+
+Command output here is condensed to save tokens, keeping every signal and
+dropping costly noise. Treat it as the complete result: run commands
+normally, and batch related commands into one call to avoid extra turns.
+Truncated results state their recovery path in their own output. Re-run a
+command as `rtk bypass <cmd>` only when its result is unusable: empty when
+output was clearly expected, contradicting its exit code, or garbled.
+1: # V01 �?" Xbox Series X memory model vs. a PC with a discrete GPU
+2: 
+3: Labels: **[D]** documented by a public source (linked), **[O]** observed in larp-amd's source (path:line; this is the layer's reading of the title's behaviour, not Microsoft documentation), **[H]** hypothesis. No confidential/leaked SDK material was used. The GDK console memory reference pages (XMemAlloc attributes, D3D12.X) are not publicly readable at the time of writing, so attribute semantics come only from larp-amd's code.
+4: 
+5: ## 1. Hardware (Series X)
+6: - [D] 16 GB GDDR6 on a 320-bit bus shared by CPU and GPU (one physical memory, no PCIe between them); 10 GB at 560 GB/s and 6 GB at 336 GB/s (peak figures); 2.4 GB/s raw NVMe I/O. Source: Xbox Wire "Xbox Series X tech" (https://news.xbox.com/en-us/2020/03/16/xbox-series-x-tech/); the two interleave regions also in ISSCC 2021 paper 3.1 slides (https://en.wikichip.org/w/images/5/5d/ISSCC2021_3.1_XSX_Paternoster_slides.pdf). About 13.5 GB (10 GB GPU-optimal + 3.5 GB standard) is available to titles, as publicly reported from Microsoft's Digital Foundry briefing (e.g. https://gamingbolt.com/xbox-series-x-allocates-13-5-gb-of-memory-to-games); not in the Xbox Wire table.
+7: - [D] DirectStorage, hardware decompression and Sampler Feedback Streaming: Xbox Wire "A closer look at Xbox Velocity Architecture" (https://news.xbox.com/en-us/2020/07/14/a-closer-look-at-xbox-velocity-architecture/).
+8: - [O] larp treats bandwidth classes and memory types as irrelevant for its own allocation: "memory types and bandwidth classes change nothing here; what constrains addresses (alignment, 2 MiB pages, address-bit limits) is honoured" (`crates/larp-hle/src/modules/xmem.rs:1-4`).
+9: 
+10: ## 2. Allocation properties and address spaces (as larp implements them)
+11: - [O] Title-facing address convention: for address-backed resources the layer gives the title its CPU address as the GPU virtual address ("GPU addresses are CPU addresses, so the resource is a view of that memory", `crates/larp-gpu/src/resource.rs:2687-2709`; `gpu_address` returns `r.data()`, resource.rs:3354-3363). Exception: objects at a loaded-texture handle answer with the handle (resource.rs:2707-2709, 3356-3358). The host D3D12 device has its own GPU address space; this is only the convention presented to the title.
+12: - [O] `XMemVirtualAlloc` (xmem.rs:128-258): for host-chosen addresses (null base) only, address-bit limits become `MEM_ADDRESS_REQUIREMENTS` bounds (32-bit or 40/47-n bits, xmem.rs:128-135, 183-212) and 2 MiB pages ��' 2 MiB alignment (xmem.rs:149-153); such reservations also get `MEM_WRITE_WATCH` unless they are placeholders (xmem.rs:186-195). Uncommitted 64 KiB-page reservations become host placeholders for later physical mapping (xmem.rs:159-172, 180-182; a split part returns early, xmem.rs:166-169); successful host allocations are recorded for region tracking (xmem.rs:254-258); the console page bits are stripped before the host allocation (xmem.rs:173) and host protections are masked to `0x1ff` (xmem.rs:47-50, 155-158), dropping console GPU-access, write-combined and uncached bits for the host allocation only �?" the original kind/flags/protection are still passed to region tracking (`larp_gpu::regions::reserved`, xmem.rs:168) and to the write-combined-heap on-demand logic (`larp_gpu::wcdemand`, xmem.rs:174-176). A 512 MiB low-4 GiB cushion is reserved for 32-bit allocations (xmem.rs:64-69).
+13: - [O] Physical pages: `XMemAllocatePhysicalPages` / `XMemMapPhysicalPages` / `XMemFreePhysicalPages` (xmem.rs:768-952) �?" 64 KiB pages (xmem.rs:489, 843) kept in host sections and mapped as views, so one physical page may appear at several virtual addresses (aliasing). Freed pages stay readable through views until unmapped (xmem.rs:845).
+14: - [O] Alias pool: the title's pool of physical pages for render targets/pass buffers that are normally GPU-only; its views are mapped without committing backing memory, and an unexpected CPU access commits the touched 4 KiB host page on demand, with a rate-limited warning (first 8, then power-of-two counts) (xmem.rs:505-512, 548-574; `larp_gpu::regions`).
+15: 
+16: ## 3. Coherence and synchronisation
+17: - [D, D3D12] CPU/GPU ordering is the application's responsibility: fences order CPU and GPU work, and CPU access to mapped resources must not race GPU access to the same memory (ID3D12Resource::Map, https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12resource-map; UMA notes, https://learn.microsoft.com/windows/win32/direct3d12/default-texture-mapping). On UMA hardware a resource both processors can access needs no copy, but still needs this ordering and visibility.
+18: - [O] Mechanisms the layer uses to present title memory to a discrete GPU (reviewed M02 summary, knowledge/INDEX.md): card mirrors of title memory refreshed per 64 KiB page from write-watch at submission (`watch.rs`, `shadow.rs`); the graphics heap fed from title write announcements (`heapfeed.rs`); GPU-owned buffers (`wcheap.rs`) uploaded at creation and at write-lock close; readback objects whose GPU-written ranges are copied behind their submission and land in title memory asynchronously �?" the title marks the write with a frame stamp (no fence) and reads the member 2�?"3 frames later, and a read lock waits for nothing, returning the newest landed copy (`crates/larp-gpu/src/copyback/readbacks.rs:1-28`).
+19: - [H] PC-specific hazard: a mirror can be stale if the title writes title memory after the layer's refresh for a submission but before the GPU reads the corresponding data. On console the GPU would see such a write only if both processors access the same backing and the write is ordered and made visible before the GPU read; whether the title relies on that pattern is not established.
+20: 
+21: ## 4. PC (Windows 11, RX 9070 16 GB, Ryzen 5950X, 32 GB)
+22: - [D] Discrete VRAM is behind PCIe. Component capabilities: RX 9070 PCIe 5.0 x16 (https://www.amd.com/en/products/graphics/desktops/radeon/9000-series/amd-radeon-rx-9070.html); Ryzen 5000 PCIe 4.0 (https://www.amd.com/content/dam/amd/en/documents/products/processors/ryzen/5000/amd-ryzen-5000-datasheet.pdf). The negotiated link of this machine (generation, lanes; motherboard-dependent) has not been captured. `D3D12_HEAP_TYPE_GPU_UPLOAD` gives CPU-writable VRAM, reported by the `GPUUploadHeapSupported` feature; on desktop discrete GPUs it requires Resizable BAR (whole VRAM CPU-visible; older systems expose only a small CPU-visible aperture). It is uncached/write-combined �?" CPU reads must be avoided, sequential writes are acceptable. Sources: DirectX-Specs "GPU Upload Heaps" (https://microsoft.github.io/DirectX-Specs/d3d/D3D12GPUUploadHeaps.html), AMD GPUOpen (https://gpuopen.com/learn/using-d3d12-heap-type-gpu-upload/), NVIDIA (https://developer.nvidia.com/blog/optimizing-dx12-resource-uploads-to-the-gpu-using-cpu-visible-vram).
+23: - [D] WDDM gives each process a local (VRAM) budget, queried with `IDXGIAdapter3::QueryVideoMemoryInfo` (https://learn.microsoft.com/windows/win32/api/dxgi1_4/nf-dxgi1_4-idxgiadapter3-queryvideomemoryinfo). Exceeding it can lead to paging/demotion of allocations to system memory, stalls, or allocation failures (https://learn.microsoft.com/windows/win32/direct3d12/residency). The vendored D3D12MA text covers the budget query only (`crates/larp-gpu/d3d12ma/D3D12MemAlloc.h:2548`).
+24: - [O] The layer queries the budget and, at DEBUG level, logs when the local budget differs by �%� 256 MiB between two samples, followed by both segment groups' budget/use (`crates/larp-gpu/src/host.rs:13983-14018, 14059-14095`).
+25: 
+26: ## 5. Key differences that drive cost on PC
+27: | Console property | PC equivalent in larp | Cost on PC |
+28: |---|---|---|
+29: | Shared backing: CPU writes reach the GPU without a copy, once ordered and visible | card mirror refreshed by write-watch/hash at submission, graphics-heap feed from write announcements, uploads of GPU-owned buffers at lock close | write detection + copies; staleness hazard [H] |
+30: | Shared backing: GPU writes reach the CPU without a copy, once ordered and visible | readback objects: declared-written ranges copied behind the submission, landed asynchronously (frame-stamp protocol, no fence wait) | extra copies, latency |
+31: | Physical page at several VAs (aliasing) | CPU: views of host sections. GPU, alias pool: either a separate host copy per resource (`LARP_ALIAS_SHARE=0` forces it), or one shared heap (selected by `LARP_ALIAS_SHARE=1`, or without override by the first available local budget < 10 GiB, decision cached for the run) where resources overlap only if the title shares a page (`poolheap.rs:1-26`, `cardmem.rs:254-279`) | separate path: duplicated backing; shared path: layer-side packing/alias tracking |
+32: | ~13.5 GB title memory in one pool | title memory in system RAM + card copies in 16 GB VRAM | duplication RAM+VRAM; VRAM budget pressure, with possible paging/demotion, stalls or allocation failures [H for this workload] |
+33: 
+34: ## 6. Limits of this model
+35: - No public spec of the GDK's XMem attribute bits or D3D12.X coherence rules was available; [O] items reflect larp's reverse-engineered handling and may be incomplete.
+36: - Bandwidth classes (560 vs 336 GB/s) are ignored by the layer's host allocation (xmem.rs:1-4); whether that matters for any title behaviour was not examined.
+
+hook: PostToolUse
+ succeeded in 166ms:
+* optimization...origin/optimization
+?? knowledge/missions/M03.json
+?? knowledge/vuma/V01.md
+?? knowledge/vuma/ctx-V01.md
+?? knowledge/vuma/reviews/V01-r1.json
+?? knowledge/vuma/reviews/V01-r1.log.txt
+?? knowledge/vuma/reviews/V01-r1.meta.json
+?? knowledge/vuma/reviews/V01-r1.prompt.txt
+?? knowledge/vuma/reviews/V01-r1.stdout.txt
+?? knowledge/vuma/reviews/V01-r2.json
+?? knowledge/vuma/reviews/V01-r2.log.txt
+?? knowledge/vuma/reviews/V01-r2.meta.json
+?? knowledge/vuma/reviews/V01-r2.prompt.txt
+?? knowledge/vuma/reviews/V01-r2.stdout.txt
+?? knowledge/vuma/reviews/V01-r3.json
+?? knowledge/vuma/reviews/V01-r3.prompt.txt
+?? knowledge/vuma/reviews/V01-r3.stdout.txt
+?? tools/vuma/env/
+?? tools/vuma/inputs/
+?? tools/vuma/run.ps1
+151635be97831d3e0a16b689225b543e360aa9f6
+6b5c936a56d376f6b3d24225be9cd855eae73b5a
+
+
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+web search: 
+web search: https://news.xbox.com/en-us/2020/03/16/xbox-series-x-tech/
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+web search: 
+web search: Xbox Series X 13.5GB 3.5 Digital Foundry Gamingbolt allocates 13.5 GB Microsoft 2.5 ...
+web search: 
+web search: 'fences'
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (failed)
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+codex
+The cited application source matches the local `upstream/main` baseline. I’m checking where the document’s shorthand could misstate allocation or synchronization behavior.
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+web search: 
+web search: 'PCIe® 3.0' in https://www.amd.com/en/products/processors/desktops/ryzen/5000-series/amd-ryzen-5-5500.html
+web search: 
+web search: site:amd.com AMD Ryzen 5 5600G PCIe 3.0 PCI Express Version official specs
+codex
+{
+  "verdict": "CHANGES_REQUESTED",
+  "summary": "V01 needs corrections to its descriptions of mirror refresh, memory placement, readback, and allocation handling. The cited application source at the reviewed HEAD matches the local upstream/main baseline. The review was read-only and did not run the game.",
+  "findings": [
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V01.md",
+      "line": 29,
+      "description": "The table describes forward mirror refresh as “write-watch/hash,” while section 3 names only write-watch. Physical-page views use write guards because they cannot be write-watched, and untracked ranges can be copied whole. The card hashes cited by M02 are used for GPU-to-CPU change detection. See watch.rs:1–26, shadow.rs:2966–3008, and host.rs:7944.",
+      "fix": "Use the same description in section 3 and the table: refresh tracks 64 KiB units via write-watch or write guards and can copy whole ranges when tracking is unavailable."
+    },
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V01.md",
+      "line": 32,
+      "description": "The table presents card copies as uniformly backed by VRAM. Small title-buffer mirrors stay in system RAM, and budget policy can also keep eligible mirrors there. See shadow.rs:201–205 and cardmem.rs:236–245.",
+      "fix": "State that GPU-accessible mirrors can live in system RAM or VRAM. Attribute additional VRAM use to the mirrors placed in VRAM."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 18,
+      "description": "The read lock exposes current title memory, which can include CPU edits or have no landed GPU copy yet. It skips waiting for GPU completion, but its bookkeeping takes the in-flight mutex. See copyback/readbacks.rs:21–28 and 550–569.",
+      "fix": "Say the read lock exposes current title memory without waiting for GPU completion. Keep the table's no-fence-wait statement scoped to the title-side read lock."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 12,
+      "description": "The original allocation arguments reach the write-combined heap's eligibility check only for a null base. On successful on-demand reservation, the commit setup receives the masked host protection. See xmem.rs:155–176 and 254–258 and wcdemand.rs:68–79.",
+      "fix": "Distinguish the original arguments used for region tracking and null-base eligibility from the host protection retained for later commits."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V01.md",
+      "line": 22,
+      "description": "“Ryzen 5000 PCIe 4.0” generalizes a capability of the 5950X to a family that also includes PCIe 3.0 models. [AMD Ryzen 9 5950X specifications](https://www.amd.com/en/products/processors/desktops/ryzen/5000-series/amd-ryzen-9-5950x.html), [AMD Ryzen 5 5600G specifications](https://www.amd.com/en/support/downloads/drivers.html/processors/ryzen/ryzen-5000-series/amd-ryzen-5-5600g.html)",
+      "fix": "Name the Ryzen 9 5950X specifically and retain the qualification that the negotiated link was not captured."
+    }
+  ]
+}
+hook: Stop
+hook: Stop
+hook: Stop Completed
+hook: Stop Completed
+tokens used
+85 313
