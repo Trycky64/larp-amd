@@ -1,0 +1,104 @@
+{
+  "verdict": "CHANGES_REQUESTED",
+  "summary": "Reviewed V02 read-only at the requested HEAD. Application sources match upstream/main at 6b5c936, and upstream/main has no commits beyond HEAD. The CPU-side scope of the INFO copies counter, the default flight-wait accounting, and all four GPU_UPLOAD allocation sites are supported. V02 needs corrections to the buffer and readback lifecycles, the interpretation of several counters, and the scope of a candidate that overlaps existing upstream work. No files were modified and the game was not run.",
+  "findings": [
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V02.md",
+      "line": 24,
+      "description": "V02 adds both a hash buffer and a full-size VRAM twin to the cost of a shader-writable card copy. The live allocation at host.rs:7852–7859 creates the `before` resource at hash-buffer size, and host.rs:7940–7945 explicitly describes the removal of the twin. The older comments in shadow.rs still describe the former implementation.",
+      "fix": "Describe the RAM staging side, VRAM data side, and lazily allocated `before` hash buffer sized by `card_hash_bytes`. Remove the twin-doubling risk from candidate 4."
+    },
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V02.md",
+      "line": 25,
+      "description": "The cited shadow.rs header is stale for directly indexed heaps. `heap_buffers` schedules refreshes for indexed buffer views, subject to the heap pass's frame cadence. See draw.rs:3530–3539, 3574–3578, and 3779–3799. Writes through picked UAVs have a separate limitation and stay in the host copy.",
+      "fix": "Replace the first-use-only assertion with the current indexed-heap refresh cadence and explain the copy-back limitation for picked UAVs."
+    },
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V02.md",
+      "line": 27,
+      "description": "An extra GPU wait is presented as part of the default card-copy landing. In late mode the compare list normally fetches flagged pieces into in-flight readback slots behind the writer, and the relay can merge them after the flight fence without a separate wait. The relay submits its own fetch only when it cannot use that path. See host.rs:3395–3416 and 8283–8305.",
+      "fix": "Describe the default in-flight fetch and the fallback fetch-and-wait separately. Distinguish GPU transfer work inside the flight from extra fetch waits that can fall inside the relay's copy-back timer."
+    },
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V02.md",
+      "line": 28,
+      "description": "Ordinary refresh skips pending ranges, but the section's binary source-of-truth description omits the separate merge for title writes under in-flight shader writes. `merge_under_writes` detects title-changed runs against the staging side or snapshot, and requests a settle when it cannot safely do that. See shadow.rs:2619–2634 and 2691–2737.",
+      "fix": "Qualify the ownership statement at line 22 and explain how pending ranges can contain independent title and GPU changes. Document the changed-run merge and its settle fallback alongside the ordinary refresh exclusion."
+    },
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V02.md",
+      "line": 45,
+      "description": "The fed heap has one primary card backing, but it can expose those bytes through additional overlapping placed buffers for typed-view alignment. GPU writes stay in that backing, so title RAM is the source for fed bytes only. The existing path also assumes visibility through the overlapping views without recording an aliasing barrier for the described same-submission write/read case. See shadow.rs:117–124 and 2077–2108.",
+      "fix": "Describe one backing with optional overlapping views. Distinguish title-fed bytes from GPU-written bytes and record the existing aliasing assumption."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V02.md",
+      "line": 36,
+      "description": "The alias-pool description promises one shared heap whenever sharing is enabled. The layout can split into three heaps by resource class, and ineligible placements can retain separate backing. `LARP_ALIAS_SHARE=0` also disables sharing even below the budget threshold. See poolheap.rs:34–46, 230–267, 345–361 and cardmem.rs:254–279.",
+      "fix": "State the override semantics, the heap-tier split, and the separate-backing fallback. Distinguish shared heap placement from the title's CPU mappings."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V02.md",
+      "line": 48,
+      "description": "The readback description omits two distinct cases. Readback objects can allocate temporary buffers beyond the four retained slots when those slots are busy. Texture readback items can own a separate block whose copy is recorded at the title's copy point. See copyback/readbacks.rs:120–140 and copyback/buffers.rs:30–58.",
+      "fix": "Identify four as the retained-object buffer cap and mention overflow allocations. Separate per-texture readback from the per-item block path."
+    },
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V02.md",
+      "line": 64,
+      "description": "V02 gives the roughly one-second counter reset period as the INFO line cadence. The counters are sampled and reset at host.rs:13092–13112, but the quoted INFO emission at 13362–13367 is inside the five-second reporting gate at 13259. A downstream analysis could assign the wrong time coverage to each record.",
+      "fix": "State that the INFO record is emitted roughly every five seconds and contains per-frame values from the latest roughly one-second sample."
+    },
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V02.md",
+      "line": 68,
+      "description": "The copies counter excludes direct accounting for GPU transfers, but it is not an exact measurement of CPU copy time or bytes successfully moved. A CPU `Step::Copy` times an intervening batch flush whose refreshes also add their own time, and it adds the requested length even when `copy_mapped` skips or only partly completes the copy. The wide path caps the summed refresh time at elapsed wall time. See host.rs:11840–11879, 12011–12012, 12161–12179, 12239–12248 and 12270–12336. Likewise, copy-back MB counts the lengths of attempted changed-run stores even if a store fails, per shadow.rs:674–688.",
+      "fix": "Label both fields as accounting counters. Explain the nested flush timing, wide-refresh cap, and attempted-byte cases. Preserve the conclusion that the copies field cannot bound PCIe traffic."
+    },
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V02.md",
+      "line": 69,
+      "description": "The default INFO field sums caller time waiting for flights to land, which can include relay CPU work and concurrent callers' waits. The DEBUG card-clock figure is also an estimate. It derives busy share from wall time with none of the layer's work queued and observes sends and fence completions. It cannot establish hardware execution time or device-wide utilization. See host.rs:1361–1375, 1620–1634, and 5832–5857.",
+      "fix": "Call the INFO figure summed caller wait time for landing and the DEBUG figure a queue-occupancy estimate. Carry those semantics into the instruments table."
+    },
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V02.md",
+      "line": 73,
+      "description": "`LIVE` excludes `Shadow::pieces`, which reverses its constructor's count and skips the normal drop accounting. Its byte field sums counted shadows' `len` values, so overlapping ranges can be counted more than once. See shadow.rs:1453–1459, 1928–1931 and 1966–1979.",
+      "fix": "Define N as the number of counted shadows and M as the sum of their covered lengths, excluding pieces and without deduplicating overlapping title addresses."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V02.md",
+      "line": 78,
+      "description": "The mapped-window CPU read summary omits diagnostics. The source explicitly allows diagnostic reads, and the DEBUG report has a diagnostics field. `MAPPED[3]` counts shader-write declarations, while `MAPPED_READ` tracks read bytes by path. See shadow.rs:333–355, 2280–2282 and host.rs:13135–13156.",
+      "fix": "Qualify the shader-write restriction as the normal runtime path and distinguish the declaration count from the read-byte counters."
+    },
+    {
+      "severity": "low",
+      "path": "knowledge/vuma/V02.md",
+      "line": 86,
+      "description": "The instruments table marks the card-pass and mapping-change DEBUG lines as diagnostics-only, but their report sites are outside the feature gates and emit when the relevant counters are nonzero. The fed heap's `copies by where they lie` line is INFO. See host.rs:13203–13227 and heapfeed.rs:1578–1585.",
+      "fix": "Correct the build and log-level requirements for these rows so V03 can collect them with the intended build."
+    },
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V02.md",
+      "line": 105,
+      "description": "The proposed heapfeed merge overlaps upstream commit `672756a`. The baseline already groups heapfeed, pieces, and other uploads and coalesces copies with contiguous source and destination ranges inside a compatible run. See host.rs:6728–6786 and 7004–7045.",
+      "fix": "Keep pieces staging reuse as a distinct hypothesis. Narrow the heapfeed candidate to work the baseline leaves separate, such as enqueue-time handling of overlapping announcements, and require preservation of write order before measuring it."
+    }
+  ]
+}

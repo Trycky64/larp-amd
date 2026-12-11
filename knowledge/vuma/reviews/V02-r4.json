@@ -1,0 +1,41 @@
+{
+  "verdict": "CHANGES_REQUESTED",
+  "summary": "The frame-counter interpretations and all four GPU_UPLOAD allocation sites are supported. Application source at a6436e5 matches upstream/main at 6b5c936, including the existing upload batching and coalescing from 672756a. Five material documentation issues remain. The review was read-only and used static evidence.",
+  "findings": [
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V02.md",
+      "line": 39,
+      "description": "Eight idle frames make a numbered by-address copy eligible for reclamation. They do not expire the entry. `memory.rs:437–457` reclaims the oldest eligible number only when a new number is needed and the 1,023-slot table has no free slot. With `LARP_MEMORY_ORPHANS=1`, a separate sweep can reclaim an idle copy held only by the table (`memory.rs:145–162, 491–509, 690–696`).",
+      "fix": "Describe eight frames as the cutoff for regular refresh and eligibility for number reuse. Explain both reclamation triggers so readers can account for backing that stays live after the cutoff."
+    },
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V02.md",
+      "line": 42,
+      "description": "The alias-pool overview still says every host copy is a `uav_buffer`, contradicting the texture path immediately below. `shadow.rs:1988–2018` describes owned buffer shadows. `resource.rs:2289–2343` creates a placed or committed D3D12 texture for the texture path.",
+      "fix": "Keep GPU ownership as the common statement. Limit the `uav_buffer`, refresh, snapshot, and buffer copy-back description to owned buffers, and describe texture backing through the texture creation path."
+    },
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V02.md",
+      "line": 62,
+      "description": "The texture readback lifecycle omits what orders CPU reads against GPU writes to the single kept buffer. CPU reads never wait. They rely on the title's read schedule and on the layer exposing submission completion only after the trailing copy (`copyback/buffers.rs:30–46`). A newly requested buffer for an existing host texture can also receive its initial copy behind the next submission without a new texture write (`copyback/buffers.rs:404–408, 442–469`).",
+      "fix": "Document the initial-copy case and the ordering assumptions for direct CPU reads. State when the texture and item buffers are retired using `copyback/buffers.rs:60–66, 176–179`."
+    },
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V02.md",
+      "line": 129,
+      "description": "The two DXGI-derived messages have different triggers. The budget-change message comes from polls and requires a change of at least 256 MiB since the preceding poll (`host.rs:13983–14015`). The memory snapshot also appears in diagnostics reports through `copystat.rs:681–687, 1429`, called under the roughly five-second gate in `host.rs:13259–13260, 13373–13375`. Calling both event-driven obscures which samples V03 will receive.",
+      "fix": "Distinguish the thresholded budget poll, snapshots at explicit call sites, and the periodic diagnostics snapshot. Keep the 30-second account cadence and the WDDM eviction caveat."
+    },
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V02.md",
+      "line": 140,
+      "description": "Reading the mapped GPU_UPLOAD backing does not by itself replace the staging reference. `merge_under_writes` compares current title bytes against what the GPU copy held when the range was given to shaders (`shadow.rs:2619–2630, 2703–2716`). The live GPU backing may already contain shader changes. Using it as the reference can misclassify those changes as title writes and overwrite them.",
+      "fix": "Make preservation of the reference bytes a requirement of candidate 1. Describe either a separate reference or a synchronization and merge redesign that preserves the same semantics, and account for its memory and wait costs in the proposed measurement."
+    }
+  ]
+}

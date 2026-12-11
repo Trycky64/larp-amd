@@ -1,0 +1,14 @@
+You are an independent reviewer (read-only). Repository: C:\Users\qperr\larp-amd, branch optimization, HEAD a6436e56fa6d1772df9ceca36737a5a4a938b15b.
+Unit under review: V02. Verify claims against exact source, git history and the files named below; do not trust the author.
+Check as applicable: functional correctness, memory coherence, CPU/GPU races, aliasing, barriers/fences, resource lifetime,
+deadlocks, performance and graphical regressions, measurement validity, and duplication of upstream (upstream/main) work.
+Do not modify files, do not run the game, do not commit. RAG (python tools/optimization/rag.py) is optional; source wins.
+Return APPROVED with zero findings only if the unit is correct and its claims are supported; otherwise CHANGES_REQUESTED
+with actionable findings (path and line when applicable; line 0 if none).
+
+--- Author context ---
+Unit V02 (complex, analysis only): lifecycle of title memory from XMem to GPU use in larp-amd, per memory category; meaning of the per-frame counters ("ms preparing: copies C ms X MB; G ms on the GPU; B ms copying back Y MB") and memory-line fields; use of D3D12 GPU upload heaps; existing instrumentation for V03; candidate simplifications labelled HYPOTHESIS.
+File under review: knowledge/vuma/V02.md (legend: [S]=observed in source, [M]=reviewed memory M02, [H]=hypothesis; g/ = crates/larp-gpu/src, h/ = crates/larp-hle/src/modules). No code changes.
+Verify every [S] citation against exact source ranges, especially the claims that (a) "copies C ms X MB" counts only CPU-side refresh/copy work and excludes GPU transfers, (b) "G ms on the GPU" is by default the time threads spend blocked waiting for submissions, not GPU busy time, and the DEBUG "card's clock per frame" line is the busy measure, (c) GPU upload heaps are used for list scratch / descriptor table / by-address directory / memory windows, (d) the env vars and log prefixes listed in section 4 exist. Check the source-of-truth statements for coherence/aliasing errors. Hypotheses must not be presented as facts and must not claim gains. Context: knowledge/vuma/V00.md (approved) and knowledge/INDEX.md (M02).
+
+Round 2 — all 14 findings of V02-r1 were checked against source by the author and applied (see the "Review responses" section at the end of V02.md). Verify the corrections and report any remaining material error.

@@ -1,0 +1,1180 @@
+started 2026-12-11T00:30:49.387278+00:00
+exit 0
+--- stdout ---
+{
+  "verdict": "APPROVED",
+  "summary": "V02’s frame-counter interpretations and GPU_UPLOAD allocation paths match the source. Both round-six corrections are supported: snapshot statistics require additional allocation counters, and settle comparisons require matched sampling windows weighted by actual frame counts. Application code matches upstream/main, which already includes copy batching and coalescing. No material findings remain. The review was read-only and the game was not run.",
+  "findings": []
+}
+
+--- stderr ---
+WARNING: This thread is configured to ask a human for approval. `codex exec` runs non-interactively and immediately rejects approval requests it receives.
+- To review requests yourself, run this turn from the TUI.
+- To change the thread's saved reviewer, pass `--config 'approvals_reviewer="auto_review"'` to `codex exec resume`.
+- To disable approval prompts for this and future turns, pass `--config 'approval_policy="never"'` to `codex exec resume`.
+OpenAI Codex v0.175.0
+--------
+workdir: C:\Users\qperr\larp-amd
+model: gpt-6.2-sol
+provider: openai
+approval: on-request
+sandbox: read-only
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a26282-8123-7733-9d15-11214a043894
+--------
+user
+You are an independent reviewer (read-only). Repository: C:\Users\qperr\larp-amd, branch optimization, HEAD a6436e56fa6d1772df9ceca36737a5a4a938b15b.
+Unit under review: V02. Verify claims against exact source, git history and the files named below; do not trust the author.
+Check as applicable: functional correctness, memory coherence, CPU/GPU races, aliasing, barriers/fences, resource lifetime,
+deadlocks, performance and graphical regressions, measurement validity, and duplication of upstream (upstream/main) work.
+Do not modify files, do not run the game, do not commit. RAG (python tools/optimization/rag.py) is optional; source wins.
+Return APPROVED with zero findings only if the unit is correct and its claims are supported; otherwise CHANGES_REQUESTED
+with actionable findings (path and line when applicable; line 0 if none).
+
+--- Author context ---
+Unit V02 (complex, analysis only): lifecycle of title memory from XMem to GPU use in larp-amd, per memory category; meaning of the per-frame counters ("ms preparing: copies C ms X MB; G ms on the GPU; B ms copying back Y MB") and memory-line fields; use of D3D12 GPU upload heaps; existing instrumentation for V03; candidate simplifications labelled HYPOTHESIS.
+File under review: knowledge/vuma/V02.md (legend: [S]=observed in source, [M]=reviewed memory M02, [H]=hypothesis; g/ = crates/larp-gpu/src, h/ = crates/larp-hle/src/modules). No code changes.
+Verify every [S] citation against exact source ranges, especially the claims that (a) "copies C ms X MB" counts only CPU-side refresh/copy work and excludes GPU transfers, (b) "G ms on the GPU" is by default the time threads spend blocked waiting for submissions, not GPU busy time, and the DEBUG "card's clock per frame" line is the busy measure, (c) GPU upload heaps are used for list scratch / descriptor table / by-address directory / memory windows, (d) the env vars and log prefixes listed in section 4 exist. Check the source-of-truth statements for coherence/aliasing errors. Hypotheses must not be presented as facts and must not claim gains. Context: knowledge/vuma/V00.md (approved) and knowledge/INDEX.md (M02).
+
+Round 2 — all 14 findings of V02-r1 were checked against source by the author and applied (see the "Review responses" section at the end of V02.md). Verify the corrections and report any remaining material error.
+
+Round 3 — all 7 findings of V02-r2 verified and applied (card-copy conditions incl. card_ready/allocation; unregister vs retire; GPU-owned vs ordinary windows and GPU_UPLOAD fallback; readback buffer reuse; deferred texture read/detile; snapshot candidate reframed to allocation size; settle line split and MERGE_SETTLES window mismatch). Verify these and report only remaining material errors.
+
+Round 4 — the 5 findings of V02-r3 applied (4 MiB-multiple windows; alias-pool texture vs buffer paths and overlap rule; MAPPED_READ partial accounting; VRAM rows = budget/usage/trims, cadences, no WDDM eviction measurement; runs_left scoped to MERGE_SETTLES[3]/WHY_STALE). Verify these; report only remaining material (medium+) errors.
+
+Round 5 — the 5 findings of V02-r4 applied (by-address copy reclamation triggers; alias-pool owned buffers vs textures; texture readback ordering/initial copy/retirement; DXGI message triggers and cadences; candidate 1 must preserve the merge reference bytes). Verify these; report only remaining material (medium+) errors. V02 is an analysis map for V03 measurements, not an exhaustive specification.
+
+Round 6 — the 2 findings of V02-r5 applied (candidate 4 measurement signals and needed counters; MERGE_SETTLES matched-window aggregation). Verify; report only remaining material (medium+) errors.
+
+hook: SessionStart
+hook: SessionStart Completed
+hook: UserPromptSubmit
+hook: UserPromptSubmit
+hook: UserPromptSubmit Completed
+hook: UserPromptSubmit Completed
+codex
+I’ll verify the report against the exact source and Git history, focusing on the round-six corrections and any remaining material errors.
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_resume started
+mcp: context-mode/ctx_resume (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "(Get-Content knowledge/vuma/V02.md).Count; rtk rg -n '"'^#|MERGE_SETTLES|Candidate 4'"' knowledge/vuma/V02.md" in C:\Users\qperr\larp-amd
+ succeeded in 81ms:
+192
+1:# V02 — Lifecycle of title memory, from XMem to GPU use (static analysis, revision r1)
+8:## 0. Host memory kinds the layer creates
+18:## 1. Lifecycle per category
+21:### 1a. Ordinary title buffers read by the GPU (views, VB/IB, CBV, root views)
+28:- **Under in-flight writes:** if the title wrote a page inside a range a flight declared, `merge_under_writes` compares title memory with the copy's reference and copies only the changed runs. For card copies the reference is the CPU side (changed runs go up before the next submission, capped by `runs_left`); for PC copies it is the snapshot (`g/shadow.rs:2619-2634, 2691-2737`). It asks the caller to **settle** the flights when the journal cannot say what changed, the snapshot is missing, or `runs_left` runs out (`MERGE_SETTLES`, `g/shadow.rs:207-211, 2709-2711, 2721-2723`) [S].
+35:### 1b. Loose memory (windows outside buffers, the title's own allocator)
+42:### 1c. Alias pool (render targets / pass buffers on shared physical pages)
+52:### 1d. Write-combined heap and GPU-owned ("taken") buffers
+57:### 1e. Graphics heap (fed heap)
+63:### 1f. Readback objects / textures the CPU reads
+71:### 1g. Textures (placed views, objects) and kept mips
+78:### 1h. Streamed geometry pieces, pager, ray tracing
+83:### 1i. DirectStorage-loaded data
+88:## 2. Frame and memory log lines (V00 open questions)
+109:## 3. GPU upload heaps and CPU reads of WC/VRAM
+121:## 4. Existing instruments for V03
+126:| settles by reason, relay time | late mode, DEBUG | `submissions sent ahead per frame:` gives reason **counts** and the aggregate wait ms (`g/host.rs:5999-6021`); per-reason ms are in `of the waiting for the card in settles, per frame` (`6038-6049`); `the relay per frame:` (`6235`). `MERGE_SETTLES` (`g/shadow.rs:207-211`) is reset inside the ~5 s gate but divided by the frame count of the latest ~1 s sample (`g/host.rs:13091-13101, 13259-13281`). The `small title buffers' copies` line therefore overstates it as a per-frame rate; compare reason counts and wait times only over matched windows |
+142:## 5. Candidate simplifications (all [H], nothing measured)
+173:   - Scope: only the stale-memory settles that come from `MERGE_SETTLES[3]` under `WHY_STALE` (`g/host.rs:5644-5649, 9623-9631`; `g/shadow.rs:2704-2712`).
+181:## Review responses
+183:- **r2:** all 7 findings verified and accepted: §1a (card-copy conditions, unregister lifetime), §1b (owned/ordinary windows, idle rule), §1f (readback reuse), §1g (deferred texture read), §4 (settle lines, `MERGE_SETTLES` window), §5 (candidates 4 and 7).
+188:## Limits
+
+hook: PostToolUse
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'rtk git status --short --branch; git rev-parse HEAD upstream/main; rtk git log -5 --oneline; Get-Content C:/Users/qperr/.codex/RTK.md' in C:\Users\qperr\larp-amd
+ succeeded in 175ms:
+* optimization...origin/optimization
+?? benchmarks/VUMA/runs/
+?? knowledge/missions/M03.json
+?? knowledge/vuma/V02.md
+?? knowledge/vuma/ctx-V02.md
+?? knowledge/vuma/reviews/V02-r1.json
+?? knowledge/vuma/reviews/V02-r1.log.txt
+?? knowledge/vuma/reviews/V02-r1.meta.json
+?? knowledge/vuma/reviews/V02-r1.prompt.txt
+?? knowledge/vuma/reviews/V02-r1.stdout.txt
+?? knowledge/vuma/reviews/V02-r2.json
+?? knowledge/vuma/reviews/V02-r2.log.txt
+?? knowledge/vuma/reviews/V02-r2.meta.json
+?? knowledge/vuma/reviews/V02-r2.prompt.txt
+?? knowledge/vuma/reviews/V02-r2.stdout.txt
+?? knowledge/vuma/reviews/V02-r3.json
+?? knowledge/vuma/reviews/V02-r3.log.txt
+?? knowledge/vuma/reviews/V02-r3.meta.json
+?? knowledge/vuma/reviews/V02-r3.prompt.txt
+?? knowledge/vuma/reviews/V02-r3.stdout.txt
+?? knowledge/vuma/reviews/V02-r4.json
+?? knowledge/vuma/reviews/V02-r4.log.txt
+?? knowledge/vuma/reviews/V02-r4.meta.json
+?? knowledge/vuma/reviews/V02-r4.prompt.txt
+?? knowledge/vuma/reviews/V02-r4.stdout.txt
+?? knowledge/vuma/reviews/V02-r5.json
+?? knowledge/vuma/reviews/V02-r5.log.txt
+?? knowledge/vuma/reviews/V02-r5.meta.json
+?? knowledge/vuma/reviews/V02-r5.prompt.txt
+?? knowledge/vuma/reviews/V02-r5.stdout.txt
+?? knowledge/vuma/reviews/V02-r6.json
+?? knowledge/vuma/reviews/V02-r6.prompt.txt
+?? knowledge/vuma/reviews/V02-r6.stdout.txt
+?? tools/vuma/env/
+?? tools/vuma/inputs/
+?? tools/vuma/run.ps1
+a6436e56fa6d1772df9ceca36737a5a4a938b15b
+6b5c936a56d376f6b3d24225be9cd855eae73b5a
+a6436e5 vuma V01: Xbox Series X memory model vs discrete-GPU PC
+151635b vuma V00: verification, baseline statistics and review tooling
+5bb872e mission M02: reviewed larp-gpu analysis
+9c8fee3 fix: resume missions after rejected independent reviews
+4be72ec fix: support read-only RAG access and pin Rust toolchain
+<!-- rtk-owned: written by `rtk init --codex`, removed by `rtk init --codex --uninstall` -->
+
+# Command output
+
+Command output here is condensed to save tokens, keeping every signal and
+dropping costly noise. Treat it as the complete result: run commands
+normally, and batch related commands into one call to avoid extra turns.
+Truncated results state their recovery path in their own output. Re-run a
+command as `rtk bypass <cmd>` only when its result is unusable: empty when
+output was clearly expected, contradicting its exit code, or garbled.
+
+hook: PostToolUse Completed
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_index started
+mcp: context-mode/ctx_index (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$a=Get-Content -Encoding utf8 knowledge/vuma/V02.md; for($i=120;$i -lt 181;$i++){ '"'{0}: {1}' -f ("'$i+1),$a[$i] }; Get-Content knowledge/vuma/reviews/V02-r5.json; Get-Content knowledge/vuma/reviews/V02-r6.json' in C:\Users\qperr\larp-amd
+ succeeded in 53ms:
+121: ## 4. Existing instruments for V03
+122: | Cost | Build / switch | Log prefix or zone |
+123: |---|---|---|
+124: | CPU refresh copies, preparing, settle waits, copy-back (accounting, �2a caveats) | any build, INFO (~5 s, 1 s sample) | `. fps, . ms/frame (. ms preparing: copies .`; Tracy plots `copies ms/MB`, `copying back ms/MB`, `submissions: preparing ms`, `submissions: waiting for the card ms` (`g/host.rs:12978-12992`) |
+125: | card queue occupancy (estimate) | any build, DEBUG | `the card's clock per frame:` (`g/host.rs:1626`) |
+126: | settles by reason, relay time | late mode, DEBUG | `submissions sent ahead per frame:` gives reason **counts** and the aggregate wait ms (`g/host.rs:5999-6021`); per-reason ms are in `of the waiting for the card in settles, per frame` (`6038-6049`); `the relay per frame:` (`6235`). `MERGE_SETTLES` (`g/shadow.rs:207-211`) is reset inside the ~5 s gate but divided by the frame count of the latest ~1 s sample (`g/host.rs:13091-13101, 13259-13281`). The `small title buffers' copies` line therefore overstates it as a per-frame rate; compare reason counts and wait times only over matched windows |
+127: | card copies: up / compare / fetch | any build, DEBUG | `host copies in the card's memory:` (`g/host.rs:13295`); `our passes over copies in the card's memory per frame:` (`13203-13211`, printed when non-zero) |
+128: | GPU_UPLOAD use, WC reads | any build, DEBUG | `buffers in the card's memory that the CPU maps (GPU upload heaps)`, `  read by the CPU from copies mapped in the card's memory` (`g/host.rs:13137-13158`) |
+129: | shader-write races | DEBUG / WARN | `  shader-written bytes at risk` (`g/host.rs:13162`); WARN `shader-written bytes at risk:` (`g/shadow.rs:393-399`) |
+130: | write-watch cost | diagnostics, DEBUG; Tracy | `write-watch askings of a millisecond or more:` (`g/host.rs:13267`); `  write watch calls by the range asked` (`g/watch.rs:1779`); plot `write-watch askings ms`; zone `write watch: GetWriteWatch over the asked run` (`g/watch.rs:276`) |
+131: | mapping changes and their waits | any build, DEBUG (when non-zero) | `changes of title memory's mapping per frame:` (`g/host.rs:13215-13227`) |
+132: | fed heap | DEBUG; `LARP_CARD_TIMES=1` adds an **INFO** line | `the fed graphics heap per frame:` (`g/heapfeed.rs:1497`); INFO `the fed graphics heap's copies by where they lie (LARP_CARD_TIMES)` (`g/heapfeed.rs:1578-1585`); `LARP_HEAP_CHECK=1` [M e55, e59] |
+133: | pieces uploads and waits | diagnostics only | pieces report [M e48, e49] |
+134: | readback objects | DEBUG | `  copies back of readback objects`, `  readback objects' locks per frame` (`g/copyback/readbacks.rs:747, 778`) |
+135: | VRAM budget, use, reservations, layer cache trims | DEBUG | **Account line** `the layer's memory on the host device, MB` (`g/hostmem.rs:371-435`): written every 30 s, and at once when the card's use first passes its budget. Its cardmem part counts dropped kept textures, i.e. layer cache trims, **not WDDM evictions** (`g/cardmem.rs:309-356`, `337-355`). **DXGI messages:** `card memory: the system changed its budget` comes from a thresholded poll, logged only when the budget moved = 256 MiB between polls (`g/host.rs:13983-14015`). `video memory as the system counts it` snapshots are logged at explicit call sites (`14082-14090`), including the periodic diagnostics-build snapshot `with the memory line` (`g/copystat.rs:681-687, 1429`), called under the ~5 s gate (`g/host.rs:13259-13260, 13373-13375`). None of these logs can measure WDDM evictions or demotions. Switches: `--card-budget`, `LARP_KEPT_MIPS_MB`, `LARP_ALIAS_SHARE`, `LARP_MEMORY_ORPHANS`, `LARP_HOST_RAM_FLOOR_MB` [S]; [M e9-e11, e34] |
+136: | GPU per-pass time | `LARP_CARD_TIMES=1` | cardzones report (`g/cardzones.rs:105-110`) |
+137: | lock waits / stalls | any build; Tracy build | `LARP_STALL_S` (default 20 s) dumps waiting slots (`g/stall.rs:1-15`); Tracy: `--profile tracy --features tracy` (`apps/larp/Cargo.toml:35-38`, `Cargo.toml:81`); `LARP_TRACY_FINE=1` enables `zone_fine!` zones such as `mirror: bring a range up to date` (`g/shadow.rs:2758`) |
+138: | A/B toggles | env `=0`/`off` | `LARP_OPT_COPY_BATCH`, `LARP_FAST_HEAP_TABLES`, `LARP_OPT_VIEW_MIRROR`, `LARP_OPT_LIST_REUSE` (`g/perf_flags.rs:1-35`); `LARP_GPU_TIMING` turns late mode off and changes what the counters mean (`g/host.rs:2860-2867, 3948-3951`) |
+139: 
+140: Diagnostics builds add counters and checks that may change timing, so timing should be compared on release builds [M].
+141: 
+142: ## 5. Candidate simplifications (all [H], nothing measured)
+143: 1. **Write card copies of big buffers straight into GPU_UPLOAD, instead of RAM staging plus a `card_before` copy.**
+144:    - Mechanism: map the card side, as windows already are, and refresh into it.
+145:    - Expected effect: removes one RAM copy and one graphics-queue copy per dirty range.
+146:    - Requirement: `merge_under_writes` compares title memory against the reference bytes the card held when the range was given to shaders (`g/shadow.rs:2619-2630, 2703-2716`). Those reference bytes must be preserved. Reading the mapped GPU_UPLOAD backing cannot replace the staging reference, because shaders may be writing it.
+147:    - Options: a separate reference copy (RAM cost), or a redesign of synchronisation and merge (for example settling instead of merging, with its wait cost).
+148:    - Risk: ordering of CPU writes against flights still reading old bytes, which the queued copy guarantees today.
+149:    - Measure: MB sent up per frame on `host copies in the card's memory`, the `card_before` zone, the reference's memory, added settle waits, and WC reads. `MAPPED_READ` is partial (�3), so a counter would first be needed on the synchronous reread and any new read path.
+150: 2. **Move small (<1 MiB) PC-memory copies to GPU_UPLOAD, or raise `WINDOW_MAPPED_MOST`.**
+151:    - Expected effect: the GPU reads them from VRAM instead of over PCIe.
+152:    - Risk: BAR and VRAM budget against `may_place`; WC reads once shader writes are declared.
+153:    - Measure: `small title buffers' copies . alive`, `LARP_CARD_TIMES` pass times, and windows "left in the PC's memory for room".
+154: 3. **Extend `finals` classes** (for example pager- or DirectStorage-written buffers).
+155:    - Expected effect: fewer write-watch askings and fewer copies.
+156:    - Risk: a missed title write leaves the GPU with stale data (V01 �3).
+157:    - Measure: write-watch askings ms, copies MB, and a final-range checker of the `LARP_*_FINAL_CHECK` kind.
+158: 4. **Smaller snapshot backing**, or **move more PC copies to card copies** (lower `CARD_LEAST` or raise `CARD_MOST`).
+159:    - Baseline: snapshots already copy only the declared parts (`parts`), but the backing is allocated at the whole copy length (`pooled(self.len)`) (`g/shadow.rs:2317-2367`) [S]; [M e19].
+160:    - The hypothesis is therefore about **allocation size** only. It must keep the copy-offset addressing and the bytes still needed by other flights.
+161:    - Existing signals [S]: idle-pool capacity (`snapshot buffers kept . MB` sums only idle pooled buffers, `g/shadow.rs:727-741, 1658-1675`); `SNAP_STATS` counts backing acquisitions (including `pooled()` reuse) and bytes selected for copying, not capacity (`g/shadow.rs:2346-2364`; printed `g/host.rs:6153-6171`).
+162:    - To test the hypothesis, V03 would need new counters for live snapshot capacity and freshly allocated bytes [H].
+163:    - Expected effect: less snapshot memory, or (for the card option) less CPU compare work.
+164:    - Risk: VRAM use grows by the data side plus a small hash buffer (16 B per 64 KiB, `g/host.rs:7857`), within `may_place`; card copies also add compare dispatches and possible fallback fetch waits.
+165:    - Measure: `SNAP_STATS`, copy-back ms, card budget lines.
+166: 5. **Reuse staging arenas for pieces' upload buffers** [M finding], kept distinct from the fed heap.
+167:    - Measure: the pieces report (diagnostics).
+168: 6. **Heapfeed, narrowed:** the baseline already sends pieces, owned and heapfeed copies in one batch and coalesces copies whose sources and destinations are contiguous (`LARP_OPT_COPY_BATCH`, upstream `672756a`; `g/host.rs:6728-6786, 7004-7045`) [S]. What it leaves separate is overlapping announcements at enqueue time.
+169:    - Candidate: drop or trim bytes superseded before the send.
+170:    - Requirement: later bytes must win, so write order is preserved.
+171:    - Measure: the INFO "copies by where they lie" line (copies that begin before the furthest byte reached).
+172: 7. **Raise the `runs_left` cap** (512).
+173:    - Scope: only the stale-memory settles that come from `MERGE_SETTLES[3]` under `WHY_STALE` (`g/host.rs:5644-5649, 9623-9631`; `g/shadow.rs:2704-2712`).
+174:    - Out of scope: `WHY_READ` settles (title memory read, `g/host.rs:5579-5609, 9607-9617`) are a separate investigation.
+175:    - Expected effect: less summed caller wait time on the INFO line.
+176:    - Risk: CPU reads of title memory racing in-flight GPU writes.
+177:    - Measure: reason counts from `submissions sent ahead per frame` and per-reason ms from `of the waiting for the card in settles`. Rescaling by the 5 s cadence does not give a matched rate: reason counts and waits reset at every ~1 s sample, and frame counts vary between samples (`g/host.rs:5995-6009, 6038-6051, 13091-13101, 13259-13281`). Instead, sum counts and waits over the same slow-gate interval using each sample's actual frame count. For an exact comparison, report the raw merge count and total frames (new logging); reconstruction from rounded log values is approximate.
+178: 
+179: None of these may be claimed as a gain before a same-settings benchmark against `6b5c936` (AGENTS.md:17).
+180: 
+181: ## Review responses
+{
+  "verdict": "CHANGES_REQUESTED",
+  "summary": "The frame-counter interpretations and all four GPU_UPLOAD allocation sites are supported by the source. Application code at the requested HEAD matches upstream/main and already includes upload batching and contiguous-copy coalescing. Two material gaps remain in the V03 measurement plan. The review was read-only and the game was not run.",
+  "findings": [
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V02.md",
+      "line": 164,
+      "description": "Candidate 4 proposes reducing snapshot allocation size, but the listed instruments cannot measure that outcome. SNAP_STATS reports snapshot backing acquisitions and bytes selected for copying, with no backing capacity. The acquisition counter also increments when pooled() reuses a buffer. The memory line sums only capacity held in the idle pool. See shadow.rs:727�?"741, 1658�?"1675, 2346�?"2364 and host.rs:6153�?"6171.",
+      "fix": "Identify idle-pool capacity and bytes copied as separate existing signals. Specify that V03 needs live snapshot capacity and fresh allocation bytes to test the allocation-size hypothesis."
+    },
+    {
+      "severity": "medium",
+      "path": "knowledge/vuma/V02.md",
+      "line": 176,
+      "description": "Rescaling a printed MERGE_SETTLES value by the nominal five-second cadence does not produce a matched per-frame rate. The numerator spans the slow gate, but its divisor is the frame count of the latest one-second sample. The reason counts and wait times are separately reset every one-second sample. Frame counts can vary across those samples. See host.rs:5995�?"6009, 6038�?"6051, 13091�?"13101 and 13259�?"13281.",
+      "fix": "Aggregate reason counts and wait times across the same slow-gate interval using the actual frame counts for each sample. Report the raw merge count and total frames for that interval if exact comparison is needed. Treat reconstruction from rounded log values as approximate."
+    }
+  ]
+}
+
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$a=Get-Content -Encoding utf8 knowledge/vuma/V02.md; for($i=0;$i -lt 120;$i++){ '"'{0}: {1}' -f ("'$i+1),$a[$i] }; rtk git diff --stat upstream/main HEAD -- crates apps; rtk git log upstream/main --oneline -1; rtk git show -s --oneline 672756a' in C:\Users\qperr\larp-amd
+ succeeded in 210ms:
+1: # V02 - Lifecycle of title memory, from XMem to GPU use (static analysis, revision r1)
+2: 
+3: Snapshot: branch `optimization`, HEAD `5bb872e` (application code = baseline `6b5c936`). Nothing was run or measured.
+4: Labels (each statement carries one): **[S]** = [observed in source] (path:line), **[M]** = [reviewed memory M02] (`knowledge/missions/M02.json`, evidence index `e#`), **[H]** = [hypothesis].
+5: Path prefixes: `g/` = `crates/larp-gpu/src/`, `h/` = `crates/larp-hle/src/modules/`. "PC memory" = system RAM; "card" = VRAM.
+6: Default mode assumed: `late()` on (submissions sent ahead, landed by a relay thread), i.e. `LARP_GPU_TIMING` unset (`g/host.rs:3948-3951`) [S]. Where a source comment and live code disagree, the live code is cited (e.g. `g/shadow.rs:186-191` still describes a full "before" twin; the code makes a hash buffer, �1a) [S].
+7: 
+8: ## 0. Host memory kinds the layer creates
+9: | Kind | Heap | CPU access | Used for | Source |
+10: |---|---|---|---|---|
+11: | `shared_buffer` | CUSTOM, WRITE_BACK, POOL_L0 (PC memory), committed | cached read/write | host copies of title buffers/windows (GPU reads them over the bus) | `g/host.rs:14129-14141` [S] |
+12: | `shared_scratch` | heaps.rs `Kind::Shared` piece, else `shared_buffer` | cached | takers that write every byte first | `g/host.rs:14103-14126` [S] |
+13: | `uav_buffer` | device-local (card) | none | card sides of big copies, hash buffers, GPU-owned copies, fed heap, pieces | `g/shadow.rs:313,2010,2059`, `g/host.rs:7856-7857` [S] |
+14: | `upload_buffer` | UPLOAD (heaps.rs `Kind::Upload` piece, else committed) | write-combined, write only | staging arenas, pieces uploads, scratch fallback | `g/host.rs:12773-12795`, `g/heaps.rs:173` [S]; [M e52] |
+15: | `card_mapped_buffer(_as)` | **GPU_UPLOAD** (CPU-visible VRAM), committed, only if `GPUUploadHeapSupported` | write-combined over the BAR | list scratch, descriptor slot-stride table, by-address directory, mapped windows | `g/host.rs:14189-14257` [S] |
+16: | READBACK | READBACK heap | cached read | readback-object buffers, texture read-back buffers and item blocks, in-flight fetch slots, queries | `g/heaps.rs:174`, `g/copyback/buffers.rs:128`, `g/host.rs:3395-3398` [S] |
+17: 
+18: ## 1. Lifecycle per category
+19: Common entry: `XMemVirtualAlloc` with no base reserves with `MEM_WRITE_WATCH` (except placeholders for physical-page views) (`h/xmem.rs:186-196`) [S]; `XMemAlloc` routes to the title's hook or `XMemAllocDefault` (`VirtualAlloc` for 32-bit allocations, a host heap `alloc` otherwise) (`h/xmem.rs:401-455`) [S]. A copy whose memory is not write-watched is copied whole at each refresh (`g/shadow.rs:2754-2756`) [S]. Physical-page views use read-only 64 KiB guards instead (`g/watch.rs:9-15`) [S]. The kernel write-watch is read **and reset** in one call (`GetWriteWatch(WRITE_WATCH_FLAG_RESET, .)`, `g/watch.rs:276-288`); a journal shares results between overlapping copies (`g/watch.rs:1-7`) [S].
+20: 
+21: ### 1a. Ordinary title buffers read by the GPU (views, VB/IB, CBV, root views)
+22: - **Truth:** title memory (PC RAM) outside ranges declared written by flights in the air. Inside such a range both sides can change independently: the GPU may write the copy while the title writes title memory. The relay later merges only the bytes the card changed into title memory (`g/shadow.rs:17-33, 56-73`), and title writes made meanwhile are merged into the copy by `merge_under_writes` (below) [S].
+23: - **Allocation:** on first use, `mirrored()`: a `shared_buffer` rounded up to 64 KiB (`g/shadow.rs:4634-4672`) [S]. `card_for` makes a card copy only if all hold, on the size rounded up to 64 KiB: rounded size = `CARD_LEAST` 1 MiB and < 1 GiB; `host.card_ready()` (the compare pass could be created, else card copies are off for the run, `g/host.rs:7608-7620`); host RAM floor met; `cardmem::may_place`; total = `CARD_MOST` 1024 MiB; and the `uav_buffer` allocation succeeds. Then the card buffer becomes what shaders see, and the PC buffer becomes its CPU side (`Card::staging`) (`g/shadow.rs:180-202, 249-320, 4638-4655`) [S]. Small (<1 MiB) copies stay in PC memory and the GPU reads them over PCIe (`g/shadow.rs:204-208, 4664-4667`) [S].
+24: - **Duplication:** a PC-only copy is one extra RAM copy. A card copy has three parts: the RAM staging side, the VRAM data side, and a lazily made `before` **hash buffer** (`card_hash_bytes`: 16 B per 64 KiB piece) created when shader writes are first declared (`g/host.rs:7852-7859, 7940-7945`; `g/shadow.rs:281-283`) [S]; [M e21]. There is no full-size twin.
+25: - **Transfer up:** at submission, refreshes copy the 64 KiB pages written since the last copy (write-watch) into the copy (`Shadow::update`, `g/shadow.rs:2754-2815`). Final ranges (streamed chunks, WC-heap buffers between locks) are copied once per generation (`g/finals.rs:1-37`) [S]. For card copies the changed CPU-side ranges are then copied stagingcard by `CopyBufferRegion` on the graphics queue in `card_before`, and those pieces are re-hashed (`g/host.rs:7776-7945`, `g/shadow.rs:433-460`) [S].
+26: - **Indexed-heap reads:** for shaders that pick buffer views by computed index, `heap_buffers` refreshes every buffer view of the heap. It runs at most once per frame (the title's writes between lists of one frame are seen a frame late), and unwatched copies get at most one whole refresh per frame (`g/draw.rs:3530-3539, 3574-3578, 3779-3799`) [S]. What such shaders write through a picked UAV stays in the host copy and is not copied back (`g/draw.rs:3537-3539`) [S].
+27: - **Title GPU copies:** the title's buffer copy into title memory is a `Step::Copy`. The CPU executes it (`copy_mapped`) at submission, unless it is planned on the card behind flights (`copy_late`) (`g/host.rs:3612-3620, 11844-11879, 4928`) [S].
+28: - **Under in-flight writes:** if the title wrote a page inside a range a flight declared, `merge_under_writes` compares title memory with the copy's reference and copies only the changed runs. For card copies the reference is the CPU side (changed runs go up before the next submission, capped by `runs_left`); for PC copies it is the snapshot (`g/shadow.rs:2619-2634, 2691-2737`). It asks the caller to **settle** the flights when the journal cannot say what changed, the snapshot is missing, or `runs_left` runs out (`MERGE_SETTLES`, `g/shadow.rs:207-211, 2709-2711, 2721-2723`) [S].
+29: - **Compare / transfer down:**
+30:   - PC copies: a CPU snapshot is taken before the submission (`take_snapshots`, `g/shadow.rs:975-1000`; pooled [M e18, e19]). After it, a parallel CPU compare runs by 64 KiB piece (`find_all`, `g/shadow.rs:1089-1100`) and the changed runs are stored into title memory through `watch::our_write` (`g/shadow.rs:674-690`, `g/watch.rs:1105-1124`) [S].
+31:   - Card copies: a compute pass hashes the declared pieces and flags those that differ. **Default (late mode):** the flight's own compare list also copies the flagged pieces into in-flight READBACK slots (64 MiB, 1,024 slots), and the relay merges them after the flight fence with no list or wait of its own (`g/host.rs:3390-3416, 8297-8305`) [S]. **Fallback:** if no slot is free or the in-flight landing fails, the relay records its own fetch and waits for it (`g/host.rs:8283-8296`; `card_back` in synchronous mode, `g/host.rs:8770-8787`) [S]. Only fallback fetch waits add to the relay's copy-back time; the in-flight copies are GPU work inside the flight [S by these paths].
+32: - **Sync:** a range declared by two flights stays closed to refresh until both land. Settles (`relay_wait`) block a thread until flights land (`g/host.rs:5826-5858`) [S].
+33: - **Free:** when the title releases a buffer, `shadow::unregister` removes the registry entry and marks descriptor staging changed. It does not retire anything; lists that still hold the `Arc<Shadow>` keep it alive until they are reset or dropped (`g/shadow.rs:3965-3973`) [S]. `host::retire` (drop behind running submissions, `g/host.rs:1058-1072`) applies only to paths that call it, such as the release of taken copies (`let_go_taken` [M e69]) [S/M].
+34: 
+35: ### 1b. Loose memory (windows outside buffers, the title's own allocator)
+36: - Windows lie on a 4 MiB grid, and their length is a multiple of 4 MiB. A request that crosses a cell boundary gets its own window covering every cell it touches (`window_of`, `g/shadow.rs:4705-4725, 4766-4768`; test `4939-4946`) [S].
+37: - **GPU-owned windows** (memory where `regions::owned` holds): a device-local `owned_copy` that holds the bytes alone. It is created before the mapped/shared choice, is never refreshed (`update` returns 0), and is kept for the run (`g/shadow.rs:4813-4823, 2757-2762, 1591-1597`) [S].
+38: - **Ordinary windows:** the copy is a **GPU_UPLOAD mapped buffer** only if `may_place` allows it, the total stays = `WINDOW_MAPPED_MOST` 4096 MB, and the GPU_UPLOAD buffer is created and mapped successfully. Otherwise it is a `shared_buffer` (`g/shadow.rs:320-342, 403-424, 4850-4855`; `g/host.rs:14236-14256`) [S]. In the mapped case the refresh writes title bytes straight into VRAM over the BAR; nothing is staged, hashed or sent (`g/shadow.rs:320-337`) [S].
+39: - **Idle release:** `let_go_idle` frees an ordinary window only when all of these hold: it is not owned, only the table holds it (`strong_count == 1`), only the copy references its host buffer (`references == 1`, so no descriptor slot keeps it), and nothing asked for it for `IDLE_MS` and 4 frames (`g/shadow.rs:1561-1600`) [S]. 
+40: - **Numbered by-address copies:** 8 idle frames is not an expiry. It is the cutoff after which a copy is no longer refreshed regularly, and after which its number may be reused. A number is reclaimed only when a new one is needed and the 1,023-slot table is full (`g/memory.rs:437-457`) [S]. Orphans are swept only with `LARP_MEMORY_ORPHANS=1` (`g/memory.rs:145-162, 491-509, 690-696`) [S]; [M e0-e2].
+41: 
+42: ### 1c. Alias pool (render targets / pass buffers on shared physical pages)
+43: - On the CPU side, the title maps physical pages as views of host sections (`h/xmem.rs:769-1250`) [S]. On the host GPU side the whole pool is GPU-owned and the title's GPU copies to or from it run on the card (`g/regions.rs:106-125`) [S].
+44:   - **Buffers:** `owned_copy` makes a card `uav_buffer` with no CPU side, which is never refreshed, snapshotted, compared or copied back (`g/shadow.rs:1988-2018`) [S].
+45:   - **Textures:** host textures made by `g/resource.rs:2289-2343` (paths below) [S]. **Truth: the card copies.**
+46: - Sharing (`cardmem::share_pool`) is decided once per run: `LARP_ALIAS_SHARE=1`/`0` forces it on or off; otherwise it is on when the first budget is < 10 GiB (`g/cardmem.rs:254-279`) [S]. Two paths when sharing is on:
+47:   - **Textures:** placed in the pool heap at their layout offset; if that fails, or `hold` refuses, a committed texture is made (`g/resource.rs:2289-2337`) [S].
+48:   - **Buffers:** `owned_copy` uses `poolheap::buffer`, falling back to an own `uav_buffer` (`g/shadow.rs:1999-2010`) [S].
+49: 
+50:   Members are packed largest first at the lowest offset. The title's shared pages only decide **which pairs may overlap**; host offsets come from size, alignment and placement order (`g/poolheap.rs:347-373`) [S]. On hosts whose heaps hold one resource kind it splits into three heaps (targets, other textures, buffers). A member made after the layout, or one that does not match it, gets its own memory (counted) (`g/poolheap.rs:34-46, 230-267, 345-361`) [S]. This host-heap placement is independent of the title's CPU view mappings [S].
+51: 
+52: ### 1d. Write-combined heap and GPU-owned ("taken") buffers
+53: - The WC heap is reserved; pages are committed per allocation through detoured allocator entries and given back at free (`g/wcdemand.rs:1-30`) [S].
+54: - CPU-written WC buffers are ordinary copies (1a). They are final between `tex_unlock` and the next lock, so they are copied once per generation (`g/wcheap.rs:1-30`, `g/finals.rs:9-22`) [S].
+55: - Taken buffers have a card copy only, with a whole-buffer upload at creation and at each write-lock close, sent through reused staging arenas on the copy queue. **Truth: the card copy** [M e61-e72]. Buffer objects (`bufobj`) also have only a card copy, uploaded at first use and at each write-lock close, but their truth is title memory (`g/shadow.rs:126-130`) [S].
+56: 
+57: ### 1e. Graphics heap (fed heap)
+58: - **Backing:** one primary card buffer, placed `LEAD` (128 KiB) up in a heap of its own. Extra overlapping placed buffers from other 64 KiB lines can expose the same bytes to typed views that are not on the element grid (`g/shadow.rs:117-124, 140-158, 2057-2108`) [S].
+59: - **Transfer:** the whole range goes up at making. After that only ranges the title announces (and the layer's own writes, `g/watch.rs:1123`) go up, through staging arenas on the copy queue. There is no compare, readback or guard (`g/shadow.rs:4604-4632`) [S]; [M e53-e60].
+60: - **Truth:** title memory for the bytes it feeds; bytes shaders write stay only in the card backing (`g/shadow.rs:117-121`) [S].
+61: - **Aliasing assumption:** no aliasing barrier is recorded between a write through the primary buffer and a read through an overlapping view in the same submission. The host is assumed to read bytes where they lie (`g/shadow.rs:2093-2100`) [S].
+62: 
+63: ### 1f. Readback objects / textures the CPU reads
+64: - **Readback objects:** the card copy holds the data. Declared-written ranges are copied behind the submission into a read-back buffer, then landed into title memory after completion with no fence wait [M e73-e82]. Each object keeps up to 4 read-back buffers, each tagged with the submission that last used it. A kept buffer is reused only once that submission has finished. When all kept buffers are busy a new one is made; it is kept if fewer than 4 are kept, otherwise it is an overflow buffer used once and not kept (`g/copyback/readbacks.rs:120-135`) [S].
+65: - **Textures the card writes and the CPU reads:** one kept READBACK buffer per texture, filled behind each writing submission, which the title's readers read directly; nothing lands in title memory (`g/copyback/buffers.rs:1-48`) [S].
+66:   - CPU reads never wait. They rely on the title's own read schedule, and the layer reports a submission complete only after its trailing copy (`g/copyback/buffers.rs:30-46`) [S].
+67:   - A texture whose host copy existed before its buffer was asked for gets one initial copy behind the next submission (`g/copyback/buffers.rs:404-408, 442-469`) [S].
+68:   - The buffer is released with its texture or item, through `host::retire` (`g/copyback/buffers.rs:60-66, 176-179`) [S].
+69: - **Readback items over such textures:** each item gets its own block buffer, and its copy is recorded in the title's list at the title's copy point (`g/copyback/buffers.rs:49-58`) [S].
+70: 
+71: ### 1g. Textures (placed views, objects) and kept mips
+72: - **Placed textures:** host textures live in D3D12MA heaps (`g/texheap.rs:1-38`) [S]. The placement event (0x230) only describes the texture and **queues** its upload. The layer's texture thread, or the first drain that reaches the upload, later reads the levels from title memory and detiles them into upload memory; this relies on the title keeping those bytes unchanged until release. The copies go ahead of the lists in `texture_send`. After that, views look up the host texture, and title memory is not read at use (`g/texevents.rs:6-26`, `g/texture.rs:8-10`, `g/host.rs:7223-7255`) [S]. Writes by the layer or DirectStorage re-upload them (`texevents::ours`, `g/watch.rs:1084-1088`) [S].
+73: - **Texture objects:** filled whole at first use, then at the title's events (`g/texevents.rs:51-60`); the uploads happen in `object_send` (`g/host.rs:7517`, called at `9535`) [S].
+74: - **Streamed mips:**
+75:   - Loading: bytes pass through a transient layer buffer (DirectStorage writes it directly, `h/dstorage.rs:1205-1229`), are detiled into upload memory and copied into a host texture under a handle (`g/mips.rs:1-10`) [S].
+76:   - Kept textures: an LRU trimmed against the budget (`LARP_KEPT_MIPS_MB`) [M e25-e35].
+77: 
+78: ### 1h. Streamed geometry pieces, pager, ray tracing
+79: - **Pager arena:** ordinary title memory, committed and decommitted at hand-out and release [M e24].
+80: - **Pieces:** buffers in the arena get pieces in 256 MiB reserved card buffers (4 MiB chunks). They are uploaded from title memory on the making thread through unpooled 32 MiB upload buffers on the copy queue. **Truth: the card piece** [M e36-e47, e50].
+81: - **Ray tracing:** structures live in reserved 64 KiB-chunk blocks and 4 MiB slabs [M e83-e97].
+82: 
+83: ### 1i. DirectStorage-loaded data
+84: - Requests write the destination title memory in place from worker threads (`h/dstorage.rs:1-17, 1230-1244`) [S].
+85: - Around the write, `kernel_write_begins` ends final ranges and opens guards; `kernel_wrote` tells only `texevents` (`g/watch.rs:1076-1088, 1131-1139`) [S]. Write-watched memory then reaches the GPU copies at the next refresh (1a) [S by mechanism].
+86: - `write_told` does not call `heapfeed::layer_wrote`, unlike `our_write` (`g/watch.rs:1123`) [S]. Whether DirectStorage ever targets the fed heap is unknown [H].
+87: 
+88: ## 2. Frame and memory log lines (V00 open questions)
+89: **(a) Frame line:** INFO `"{fps} fps, {ms} ms/frame ({cpu} ms preparing: copies {copy_ms} ms {copy_mb} MB; {gpu} ms on the GPU; {back_ms} ms copying back {back_mb} MB), ."` (`g/host.rs:13362-13367`) [S].
+90: - **Cadence:** the record is emitted about every **5 s** (`logged` gate, `g/host.rs:13259`). Its per-frame values come from the latest **~1 s** sample, whose counters are swapped and reset at `g/host.rs:13092-13112` [S]. So each record covers about 1 s of the 5 s.
+91: - **Counters:** all fields are accounting counters, not exact measurements [S].
+92: 
+93: | Field | Accumulated | Includes | Excludes / caveats |
+94: |---|---|---|---|
+95: | preparing | `SUBMISSION_US[0]`: late `prepared - started - settled` (`g/host.rs:9538, 9554, 9890`); sync `prepared - started` (`10028`) | write-watch asking, refreshes, CPU title copies, snapshots, `copyback::behind`, pieces/texture/mips/owned/heapfeed sends, `card_before` recording (`9557-9809`) | `object_send` (before `started`, `9535-9538`), settles, title recording, texture-thread detiling, pieces uploads on making threads [S] |
+96: | copies ms/MB | `PREPARING` (`g/host.rs:1637-1642`) from refreshes (`12141-12180`), CPU `Step::Copy`/`Fill` (`11844-11913, 12011-12012`), `ask_ahead` time (`12195-12210`) | bytes from title memory into host copies (PC copies, card copies' CPU sides, mapped windows over the BAR), CPU title copies, list-upload fills | **No GPU transfer** (`card_before`, heapfeed, owned/pieces/texture/mip/object uploads, card-planned copies/fills, `continue` at `11878, 11903`). Caveats: a `Step::Copy`'s time includes the batch flush it triggers (`batch.title_written()`, `11870`), whose refreshes also add their own time (double count). Its MB adds the requested `len` even if `copy_mapped` skips or partly copies. The wide refresh caps summed time at wall time (`12239-12248`) [S] |
+97: | on the GPU | `SUBMISSION_US[1]`: late = **summed caller wait time for landing** in `relay_wait` (`g/host.rs:5832-5857`): several waiting threads add up, and a wait can include the relay's CPU landing work; sync = run+wait wall time (`10027-10029`) | CPU blocking on flights | not GPU execution time [S] |
+98: | copying back ms | `COPY_BACK[0]`: relay `relay_land` time up to the merges (`8629, 8682`); sync `10068-10092` | fallback card-piece fetch waits, merges of in-flight slots, PC-copy compares and merges | `read_backs` (texture read-backs, readback-object landings) run after the timed block (`8696, 10096, 6304-6316`) [S] |
+99: | copying back MB | `COPY_BACK[1]` (`5986, 6369, 8460, 8609, 8879`) | lengths of changed runs **attempted** by `store_runs`; a failed store is still counted (`g/shadow.rs:674-690`; failures counted in `RACE[7]`, `g/shadow.rs:383-389`) | readback-object / texture bytes [S] |
+100: 
+101: Consequence: V00's 0.3 MB/frame "copies" counts only CPU-side refresh and copy work, so it cannot bound PCIe traffic [S].
+102: DEBUG `the card's clock per frame` (`g/host.rs:1361-1375, 1620-1634`) is a **queue-occupancy estimate**: wall time with nothing of the layer's queued, seen through sends and fence completions. It is not hardware execution time or device-wide utilization [S].
+103: 
+104: **(b) Memory line:** INFO `"memory: process . host copies of title memory {N} alive {M} MB; . objects waiting for one to finish {W}"`, emitted once a minute (`g/shadow.rs:1650-1680`) [S].
+105: - **N:** the number of counted `Shadow`s, including those held only by a list or snapshot. Piece-buffer shadows are excluded (`Shadow::pieces` undoes its count, and its drop skips the decrement) (`g/shadow.rs:1391-1393, 1928-1931, 1453-1459, 1966-1979`) [S].
+106: - **M:** the **sum of their covered title lengths**, not deduplicated across overlapping copies. It is not host allocation size and does not include card sides or hash buffers [S].
+107: - **W:** entries in `RETIRED` + `RETIRED_RELEASE` whose drop waits for submissions that were running when they were retired (`g/host.rs:1058-1072, 1216-1220`) [S].
+108: 
+109: ## 3. GPU upload heaps and CPU reads of WC/VRAM
+110: - **Where GPU_UPLOAD is used:** `D3D12_HEAP_TYPE_GPU_UPLOAD` is used when `GPUUploadHeapSupported` (`g/host.rs:14205-14221`) for:
+111:   - list scratch (`g/host.rs:3020-3051`)
+112:   - the slot-stride table (`g/descriptor/host.rs:503-509`)
+113:   - the by-address directory (`g/memory.rs:236-250`)
+114:   - mapped windows (`g/shadow.rs:320-342, 403-424`) [S]
+115: - **Where it is not used:** staging arenas, pieces uploads and card copies' CPU sides [S].
+116: - **vkd3d-proton note:** a source comment records that vkd3d-proton stops placing UPLOAD heaps in BAR once any GPU_UPLOAD buffer exists (`g/host.rs:3025-3033`). That applies under Wine [S]; native Windows behaviour is not established [H].
+117: - **CPU reads of WC VRAM:** the normal runtime paths read mapped windows only after declared shader writes: the snapshot (`g/shadow.rs:2344`), the compare after the card (`1100`) and the relay merge (`2485`). Diagnostics reads are also allowed (`g/shadow.rs:333-337`) [S].
+118: - **Counters:** `MAPPED[3]` counts **declarations** of shader writes to mapped windows (`g/shadow.rs:2280-2282`). `MAPPED_READ` counts **bytes read**, but only partly (`g/shadow.rs:349-361`): live increments exist only at `2344` (snapshot), `1100` (compare) and `2485` (relay merge). The diagnostics slot printed at `g/host.rs:13148-13157` has no live increment, and the reread in the synchronous merge (`copy_back_with`, `g/shadow.rs:2415-2425`) is not counted [S]. Both counters are printed at DEBUG (`g/host.rs:13135-13158`) [S].
+119: - **Write-only memory:** list scratch and the directory are written by the CPU and not read (`g/host.rs:3034-3035`; [M e3]) [S]. Readback-object uploads read title memory into a Vec to avoid reading WC memory [M e20]. Whether the window snapshot and compare path is hot is unmeasured [H].
+120: 
+6b5c936 Merge amd-4.6.1: FSR frame generation flicker, tile-mapping race, ultrawide on Series S, XeSS frame generatio...
+672756a perf(gpu): unify disjoint copy_send, coalesce contiguous copies, and use enhanced barriers across runs (LARP_OPT_COPY_BATCH)
+
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rtk rg -n -C 4 \"the card's clock per frame|fn relay_wait|late_line\\(frames\\)|MERGE_SETTLES\\[3\\]|WHY_STALE,|budget moved|right after that change\" crates/larp-gpu/src/{host,shadow}.rs" in C:\Users\qperr\larp-amd
+ exited 1 in 47ms:
+Au caract�re Ligne:2 : 171
++ ... get moved|right after that change" crates/larp-gpu/src/{host,shadow}. ...
++                                                                 ~
+Argument manquant dans la liste de param�tres.
+    + CategoryInfo          : ParserError: (:) [], ParentContainsErrorRecordException
+    + FullyQualifiedErrorId : MissingArgument
+ 
+
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rtk rg -n -C 4 \"the card's clock per frame|fn relay_wait|late_line\\(frames\\)|MERGE_SETTLES\\[3\\]|WHY_STALE,|right after that change\" crates/larp-gpu/src/host.rs crates/larp-gpu/src/shadow.rs" in C:\Users\qperr\larp-amd
+ succeeded in 56ms:
+crates/larp-gpu/src/shadow.rs-2706-                    // which only the submitting thread writes.
+crates/larp-gpu/src/shadow.rs-2707-                    let held = unsafe { std::slice::from_raw_parts_mut(self.data.add(at), n) };
+crates/larp-gpu/src/shadow.rs-2708-                    let runs = changed_runs(title, held);
+crates/larp-gpu/src/shadow.rs-2709-                    if runs.len() > *runs_left {
+crates/larp-gpu/src/shadow.rs:2710:                        MERGE_SETTLES[3].fetch_add(1, Ordering::Relaxed);
+crates/larp-gpu/src/shadow.rs-2711-                        return true;
+crates/larp-gpu/src/shadow.rs-2712-                    }
+crates/larp-gpu/src/shadow.rs-2713-                    *runs_left -= runs.len();
+crates/larp-gpu/src/shadow.rs-2714-                    for (r, m) in runs {
+--
+crates/larp-gpu/src/host.rs-1623-    let [idle, behind, stood, both, graphics, compute] =
+crates/larp-gpu/src/host.rs-1624-        CARD_CLOCK_US.each_ref().map(|c| c.swap(0, Ordering::Relaxed) as f64 / 1000.0 / frames);
+crates/larp-gpu/src/host.rs-1625-    let busy = if ms > 0.0 { (100.0 * (1.0 - idle / ms)).clamp(0.0, 100.0) } else { 0.0 };
+crates/larp-gpu/src/host.rs-1626-    tracing::debug!(
+crates/larp-gpu/src/host.rs:1627:        "the card's clock per frame: nothing of ours queued {idle:.1} ms (the card about {:.0}% busy by this count), \
+crates/larp-gpu/src/host.rs-1628-         {behind:.1} ms of that while the submitting thread was working (the card idle behind us), the rest while the title \
+crates/larp-gpu/src/host.rs-1629-         had not submitted; the submitting thread stood waiting for the card {stood:.1} ms; both host queues had \
+crates/larp-gpu/src/host.rs-1630-         something of ours to run, neither standing at a wait for the other, {both:.1} ms; standing at a wait for \
+crates/larp-gpu/src/host.rs-1631-         the other queue: the graphics queue {graphics:.1} ms, the compute queue {compute:.1} ms",
+--
+crates/larp-gpu/src/host.rs-5828-/// With [`late`]: waits until `done` says so of the line, looked at each
+crates/larp-gpu/src/host.rs-5829-/// time flights have landed. Counted as a settle for `why`, and its time
+crates/larp-gpu/src/host.rs-5830-/// as waiting for the card. The caller may hold the submission lock: the
+crates/larp-gpu/src/host.rs-5831-/// thread that lands flights never takes it.
+crates/larp-gpu/src/host.rs:5832:fn relay_wait(why: usize, done: impl Fn(&Line) -> bool) {
+crates/larp-gpu/src/host.rs-5833-    let mut line = line();
+crates/larp-gpu/src/host.rs-5834-    if done(&line) {
+crates/larp-gpu/src/host.rs-5835-        return;
+crates/larp-gpu/src/host.rs-5836-    }
+--
+crates/larp-gpu/src/host.rs-13172-                r[6],
+crates/larp-gpu/src/host.rs-13173-                r[7],
+crates/larp-gpu/src/host.rs-13174-            );
+crates/larp-gpu/src/host.rs-13175-        }
+crates/larp-gpu/src/host.rs:13176:        late_line(frames);
+crates/larp-gpu/src/host.rs-13177-        #[cfg(feature = "diagnostics")]
+crates/larp-gpu/src/host.rs-13178-        crate::queues::line(frames);
+crates/larp-gpu/src/host.rs-13179-        #[cfg(feature = "diagnostics")]
+crates/larp-gpu/src/host.rs-13180-        crate::safecopy::steps_line(frames);
+--
+crates/larp-gpu/src/host.rs-14011-                crate::frame::current(),
+crates/larp-gpu/src/host.rs-14012-                last[1] >> 20,
+crates/larp-gpu/src/host.rs-14013-                last[2] >> 20
+crates/larp-gpu/src/host.rs-14014-            );
+crates/larp-gpu/src/host.rs:14015:            self.log_video_memory("right after that change");
+crates/larp-gpu/src/host.rs-14016-        }
+crates/larp-gpu/src/host.rs-14017-        Some([own.Budget, own.CurrentUsage, shared.Budget, shared.CurrentUsage])
+crates/larp-gpu/src/host.rs-14018-    }
+crates/larp-gpu/src/host.rs-14019-
+
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rtk rg -n 'PREPARING|fn preparing|fn late\\(|fn card_ready|card_mapped_buffer|fn write_told|fn kernel_write|fn kernel_wrote' crates/larp-gpu/src/host.rs crates/larp-gpu/src/descriptor/host.rs crates/larp-gpu/src/memory.rs crates/larp-gpu/src/shadow.rs crates/larp-gpu/src/watch.rs; rtk rg -n 'LARP_HEAP_CHECK|LARP_CARD_TIMES|LARP_STALL_S|LARP_TRACY_FINE|LARP_OPT_COPY_BATCH|LARP_FAST_HEAP_TABLES|LARP_OPT_VIEW_MIRROR|LARP_OPT_LIST_REUSE|LARP_KEPT_MIPS_MB|LARP_ALIAS_SHARE|LARP_MEMORY_ORPHANS|LARP_HOST_RAM_FLOOR_MB|card-budget' crates apps" in C:\Users\qperr\larp-amd
+ succeeded in 117ms:
+crates/larp-gpu/src/watch.rs:1084:fn write_told(at: usize, len: usize) {
+crates/larp-gpu/src/watch.rs:1131:pub fn kernel_write_begins(at: usize, len: usize) {
+crates/larp-gpu/src/watch.rs:1137:pub fn kernel_wrote(at: usize, len: usize) {
+crates/larp-gpu/src/memory.rs:241:        let directory = match host.card_mapped_buffer(crate::hostmem::Pool::Bind, dwords * 4) {
+crates/larp-gpu/src/shadow.rs:413:    let made = host.card_mapped_buffer_as(crate::hostmem::Pool::Copies, size, true);
+crates/larp-gpu/src/shadow.rs:514:pub(crate) fn preparing(number: u64) {
+crates/larp-gpu/src/descriptor/host.rs:507:                    let made = host.card_mapped_buffer(crate::hostmem::Pool::Bind, bytes);
+crates/larp-gpu/src/host.rs:1639:pub(crate) static PREPARING: [std::sync::atomic::AtomicU64; 2] = [
+crates/larp-gpu/src/host.rs:3044:    if let Some(made) = host.card_mapped_buffer(Pool::Bind, size) {
+crates/larp-gpu/src/host.rs:3948:pub(crate) fn late() -> bool {
+crates/larp-gpu/src/host.rs:7610:    pub(crate) fn card_ready(&self) -> bool {
+crates/larp-gpu/src/host.rs:12011:            PREPARING[0].fetch_add(since(), Ordering::Relaxed);
+crates/larp-gpu/src/host.rs:12012:            PREPARING[1].fetch_add(copied as u64, Ordering::Relaxed);
+crates/larp-gpu/src/host.rs:12161:            PREPARING[0].fetch_add(us, Ordering::Relaxed);
+crates/larp-gpu/src/host.rs:12162:            PREPARING[1].fetch_add(copied as u64, Ordering::Relaxed);
+crates/larp-gpu/src/host.rs:12178:            PREPARING[0].fetch_add(us, Ordering::Relaxed);
+crates/larp-gpu/src/host.rs:12179:            PREPARING[1].fetch_add(copied as u64, Ordering::Relaxed);
+crates/larp-gpu/src/host.rs:12209:            PREPARING[0].fetch_add(started.elapsed().as_micros() as u64, Ordering::Relaxed);
+crates/larp-gpu/src/host.rs:12216:            let before = PREPARING[0].load(Ordering::Relaxed);
+crates/larp-gpu/src/host.rs:12247:            let summed = PREPARING[0].load(Ordering::Relaxed).saturating_sub(before);
+crates/larp-gpu/src/host.rs:12248:            PREPARING[0].fetch_sub(summed.saturating_sub(started.elapsed().as_micros() as u64), Ordering::Relaxed);
+crates/larp-gpu/src/host.rs:12944:            v[6 + i] = PREPARING[i].load(Ordering::Relaxed);
+crates/larp-gpu/src/host.rs:13108:            PREPARING[i].swap(0, Ordering::Relaxed) as f64 / scale / frames
+crates/larp-gpu/src/host.rs:14193:    pub(crate) fn card_mapped_buffer(&self, pool: Pool, size: u64) -> Option<(ID3D12Resource, *mut u8)> {
+crates/larp-gpu/src/host.rs:14194:        self.card_mapped_buffer_as(pool, size, false)
+crates/larp-gpu/src/host.rs:14197:    /// [`Host::card_mapped_buffer`], with `uav` one shaders may also write
+crates/larp-gpu/src/host.rs:14199:    pub(crate) fn card_mapped_buffer_as(
+crates\larp-tracy\src\lib.rs:15://!   `LARP_TRACY_FINE=1`, read once.
+crates\larp-tracy\src\lib.rs:72:/// (`LARP_TRACY_FINE=1`, read once).
+crates\larp-tracy\src\lib.rs:82:                let on = std::env::var_os("LARP_TRACY_FINE").is_some_and(|v| v == "1");
+crates\larp-tracy\src\lib.rs:285:/// with `LARP_TRACY_FINE=1`.
+crates\larp-tracy\src\lib.rs:297:/// with `LARP_TRACY_FINE=1`.
+crates\larp-gpu\src\framewaits.rs:2://! summed (`LARP_CARD_TIMES`; nothing otherwise): what the frame line
+crates\larp-gpu\src\framewaits.rs:306:        "the title's own Sleep calls (LARP_CARD_TIMES), per frame over {frames:.0} frames, by the place in the title's image that called (the return address; the heaviest of {} places, {:.2} ms in all of them, threads added up): {}",
+crates\larp-gpu\src\framewaits.rs:326:            "the title's frame by the millisecond after its present (LARP_CARD_TIMES), per frame over {frames:.0} frames, \
+crates\larp-gpu\src\framewaits.rs:359:        "the title's frame in the layer (LARP_CARD_TIMES), per frame over {frames:.0} frames: its calls as ms inside (calls a \
+crates\larp-gpu\src\cardzones.rs:3://! `LARP_CARD_TIMES` set as sums by what ran, printed with the frame
+crates\larp-gpu\src\cardzones.rs:57://! The sums (`LARP_CARD_TIMES`, [`times`]): each stretch between two
+crates\larp-gpu\src\cardzones.rs:105:/// Whether the card's time is summed by what ran (`LARP_CARD_TIMES`
+crates\larp-gpu\src\cardzones.rs:109:    *ON.get_or_init(|| std::env::var("LARP_CARD_TIMES").is_ok_and(|value| !value.is_empty() && value != "0"))
+crates\larp-gpu\src\cardzones.rs:819:/// With `LARP_CARD_TIMES`, behind the frame line: the card's time since
+crates\larp-gpu\src\cardzones.rs:912:        "the card's time by what ran (LARP_CARD_TIMES), per frame over {frames:.0} frames: graphics queue {:.2} ms in {} kinds, compute \
+crates\larp-gpu\src\cardzones.rs:930:            "the time submissions stood sent and not begun (LARP_CARD_TIMES), per frame over {frames:.0} frames, by the \
+crates\larp-gpu\src\cardmem.rs:17://! may name a lower budget (`larp run --card-budget`, [`ask`]): for a
+crates\larp-gpu\src\cardmem.rs:96:/// --card-budget`), in bytes: it takes the place of the system's where it
+crates\larp-gpu\src\cardmem.rs:101:        tracing::info!("card memory: budget {} MB (--card-budget); the lower of it and the system's holds", b >> 20);
+crates\larp-gpu\src\cardmem.rs:258:/// `LARP_ALIAS_SHARE=1` or `0` says it for the run, whatever the card.
+crates\larp-gpu\src\cardmem.rs:261:        std::sync::LazyLock::new(|| match std::env::var("LARP_ALIAS_SHARE").as_deref() {
+crates\larp-gpu\src\cardmem.rs:344:        if f.budget < f.system { " (--card-budget)" } else { "" },
+crates\larp-gpu\src\tablefill.rs:480:/// Behind the report of the card's time (`LARP_CARD_TIMES`): the counts
+crates\larp-gpu\src\tablefill.rs:485:        "descriptor tables from the title's fills (LARP_CARD_TIMES), per frame over {frames:.0} frames: {}",
+crates\larp-gpu\src\draw.rs:3488:    /// `LARP_FAST_HEAP_TABLES=0` disables the early `(list.id(), heaps)` cache
+crates\larp-gpu\src\descriptor\stage.rs:2296:    /// Behind the report of the card's time (`LARP_CARD_TIMES`): the
+crates\larp-gpu\src\descriptor\stage.rs:2301:            "placed buffer views at the title's making (LARP_CARD_TIMES), per frame over {frames:.0} frames: {}",
+crates\larp-gpu\src\stall.rs:11://! When no frame has begun for `LARP_STALL_S` seconds (20 by default; 0
+crates\larp-gpu\src\stall.rs:112:/// thread not started, or `LARP_STALL_S=0`).
+crates\larp-gpu\src\stall.rs:241:/// (`LARP_STALL_S`, 20 by default; 0: never).
+crates\larp-gpu\src\stall.rs:244:    *S.get_or_init(|| std::env::var("LARP_STALL_S").ok().and_then(|v| v.parse().ok()).unwrap_or(20))
+crates\larp-gpu\src\stall.rs:294:/// report of a stall, three times `LARP_STALL_S` without a frame: a
+crates\larp-gpu\src\descriptor\host.rs:1384:        // the word changed (`LARP_OPT_VIEW_MIRROR`), marks included.
+crates\larp-gpu\src\perf_flags.rs:20:    env_bool(&ON, "LARP_FAST_HEAP_TABLES", "fast heap table cache")
+crates\larp-gpu\src\perf_flags.rs:26:    env_bool(&ON, "LARP_OPT_COPY_BATCH", "copy-upload batching & coalescing")
+crates\larp-gpu\src\perf_flags.rs:32:    env_bool(&ON, "LARP_OPT_VIEW_MIRROR", "descriptor view mirror fast path")
+crates\larp-gpu\src\perf_flags.rs:38:    env_bool(&ON, "LARP_OPT_LIST_REUSE", "command-list reset/recycle fast path")
+crates\larp-gpu\src\heapfeed.rs:27://! Diagnostics builds, `LARP_HEAP_CHECK=1`: the feed keeps a model in
+crates\larp-gpu\src\heapfeed.rs:258:/// `LARP_HEAP_CHECK=1` (diagnostics builds): the check of what went up
+crates\larp-gpu\src\heapfeed.rs:263:    *ON.get_or_init(|| std::env::var_os("LARP_HEAP_CHECK").is_some_and(|v| v == "1"))
+crates\larp-gpu\src\heapfeed.rs:402:                "the fed graphics heap's check (LARP_HEAP_CHECK=1): title memory against what went up, at each flip and at \
+crates\larp-gpu\src\heapfeed.rs:1585:        "the fed graphics heap's copies by where they lie (LARP_CARD_TIMES), per frame: {:.1} sends of {:.1} copies; sorted by where they go in their send, each against the furthest byte those before it reach: {:.1} begin          before it, {:.1} at it ({:.1} of them with their upload pieces touching too), {:.1} within {LIE_NEAR} bytes          behind it ({:.0} bytes between), {:.1} within {LIE_CLOSE} ({:.1} KB between), {:.1} further; the first of          each send and those further make {:.1} blocks",
+crates\larp-gpu\src\pager.rs:207:/// processes and `--card-budget`): a large card under pressure is not a
+crates\larp-gpu\src\pager.rs:1168:        // gate (pressure, or a low --card-budget) is not a small card.
+crates\larp-gpu\src\mips.rs:1699:        // `LARP_KEPT_MIPS_MB`: no more than that kept, whatever the heaps'
+crates\larp-gpu\src\mips.rs:1737:/// `LARP_KEPT_MIPS_MB=<n>`: the most the store keeps, in MiB; not set (or
+crates\larp-gpu\src\mips.rs:1742:        let cap = parse_kept_cap(std::env::var("LARP_KEPT_MIPS_MB").ok().as_deref());
+crates\larp-gpu\src\mips.rs:1744:            tracing::info!(mb = bytes >> 20, "kept mip levels: no more than this kept (LARP_KEPT_MIPS_MB)");
+crates\larp-gpu\src\memory.rs:156:/// Whether [`Memory::orphans`] runs: `LARP_MEMORY_ORPHANS=1`, off unless
+crates\larp-gpu\src\memory.rs:162:    *ON.get_or_init(|| std::env::var_os("LARP_MEMORY_ORPHANS").is_some_and(|v| v == "1"))
+crates\larp-gpu\src\host.rs:684:/// (`LARP_HOST_RAM_FLOOR_MB`, default 768; `0` turns the gate off).
+crates\larp-gpu\src\host.rs:691:    *FLOOR.get_or_init(|| host_ram_floor_from(std::env::var("LARP_HOST_RAM_FLOOR_MB").ok().as_deref()))
+crates\larp-gpu\src\host.rs:694:/// `LARP_HOST_RAM_FLOOR_MB`'s value: the megabyte count it parses to
+crates\larp-gpu\src\host.rs:6728:    /// Unified path (`LARP_OPT_COPY_BATCH`): drains disjoint `pieces_send`,
+crates\larp-gpu\src\host.rs:14022:    /// budget this does not move with other processes or `--card-budget`.
+
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$p='"'crates/larp-gpu/src/host.rs'; "'$a=Get-Content $p; foreach($slice in @(@(5832,5858),@(9619,9635),@(13128,13162),@(13355,13378),@(13983,14016))){ for($i=$slice[0];$i -le $slice[1];$i++){ '"'{0}: {1}' -f "'$i,$a[$i-1] } }; rg -n '"'fn line|30|budget|over' crates/larp-gpu/src/hostmem.rs | Select-Object -Last 20; git diff --name-only upstream/main HEAD" in C:\Users\qperr\larp-amd
+ succeeded in 348ms:
+5832: fn relay_wait(why: usize, done: impl Fn(&Line) -> bool) {
+5833:     let mut line = line();
+5834:     if done(&line) {
+5835:         return;
+5836:     }
+5837:     LATE_STATS[1].fetch_add(1, Ordering::Relaxed);
+5838:     LATE_STATS[why].fetch_add(1, Ordering::Relaxed);
+5839:     if line.line.iter().any(|item| matches!(item, Late::Run(f) if f.queue == crate::queues::COMPUTE)) {
+5840:         crate::queues::settled();
+5841:     }
+5842:     let was_working = working(false);
+5843:     let zone = crate::submitzones::within(crate::submitzones::Kind::Landings);
+5844:     let waiting = std::time::Instant::now();
+5845:     let noted = crate::stall::doing(crate::stall::Doing::LineWait, why as u64);
+5846:     while !done(&line) {
+5847:         line = LINE_LANDED.wait(line).unwrap_or_else(|e| e.into_inner());
+5848:     }
+5849:     drop(noted);
+5850:     drop(line);
+5851:     drop(zone);
+5852:     stood(waiting);
+5853:     working(was_working);
+5854:     let us = waiting.elapsed().as_micros() as u64;
+5855:     LATE_STATS[12].fetch_add(us, Ordering::Relaxed);
+5856:     LATE_WAITED[why.min(10)].fetch_add(us, Ordering::Relaxed);
+5857:     SUBMISSION_US[1].fetch_add(us, Ordering::Relaxed);
+5858: }
+9619:                     CARD_ORDER[7].fetch_add(waited.as_micros() as u64, Ordering::Relaxed);
+9620:                     settled += waited;
+9621:                     crate::watch::ask_once(ranges);
+9622:                 }
+9623:                 // Behind flights: the title wrote memory that a flight's shaders
+9624:                 // may write too, and this submission refreshes it. The flights
+9625:                 // are settled, and the asking made again: the copy-back wrote
+9626:                 // title memory, which other copies of it must see.
+9627:                 if behind && stale_under_flights(runs) {
+9628:                     let settling = std::time::Instant::now();
+9629:                     self.settle(&mut submitted, WHY_STALE);
+9630:                     settled += settling.elapsed();
+9631:                     crate::watch::ask_once(ranges);
+9632:                 }
+9633:             });
+9634:         }
+9635:         crate::vmcalls::set(crate::vmcalls::Phase::Refresh);
+13128:                 "indirect records the clamp bounded per frame: for their own execution {:.1}, the counts of {:.2} of them \
+13129:                  changed (bounds or budget)",
+13130:                 n[1],
+13131:                 n[0],
+13132:             );
+13133:         }
+13134:         {
+13135:             let m = |i: usize| crate::shadow::MAPPED[i].load(Ordering::Relaxed);
+13136:             let c = |i: usize| SCRATCH_ON_CARD[i].load(Ordering::Relaxed);
+13137:             tracing::debug!(
+13138:                 "buffers in the card's memory that the CPU maps (GPU upload heaps), since the start: windows outside buffers \
+13139:                  {} MB alive ({} made, {} left in the PC's memory for room), {} declarations of \
+13140:                  shader writes to them (the CPU reads those over the bus); list scratch {} chunks {} MB",
+13141:                 m(0) >> 20,
+13142:                 m(1),
+13143:                 m(2),
+13144:                 m(3),
+13145:                 c(0),
+13146:                 c(1) >> 20
+13147:             );
+13148:             let r = crate::shadow::MAPPED_READ.each_ref().map(|r| r.swap(0, Ordering::Relaxed) as f64 / 1e6 / frames);
+13149:             tracing::debug!(
+13150:                 "  read by the CPU from copies mapped in the card's memory (write-combined, over the bus; each megabyte \
+13151:                  costs some tens of milliseconds), MB per frame: snapshots of declared ranges {:.3}, the compare after \
+13152:                  the card {:.3}, the landing's merges {:.3}, diagnostics {:.3}",
+13153:                 r[0],
+13154:                 r[1],
+13155:                 r[3],
+13156:                 r[4],
+13157:             );
+13158:         }
+13159:         {
+13160:             let r = crate::shadow::RACE.each_ref().map(|r| r.swap(0, Ordering::Relaxed));
+13161:             tracing::debug!(
+13162:                 "  shader-written bytes at risk since the last line (each kind warned the first 8 times): declared ranges \
+13355:                 crate::resource::TWINS[1].load(Ordering::Relaxed),
+13356:                 crate::resource::PLANES[1].load(Ordering::Relaxed),
+13357:                 du0 = crate::resource::DEPTH_UNORDERED[0].load(Ordering::Relaxed),
+13358:                 du1 = crate::resource::DEPTH_UNORDERED[1].load(Ordering::Relaxed),
+13359:                 du2 = crate::resource::DEPTH_UNORDERED[2].load(Ordering::Relaxed),
+13360:                 du3 = crate::resource::DEPTH_UNORDERED[3].load(Ordering::Relaxed),
+13361:             );
+13362:             tracing::info!(
+13363:                 "{fps:.1} fps, {ms:.1} ms/frame ({cpu:.1} ms preparing: copies {copy_ms:.1} ms {copy_mb:.1} MB; {gpu:.1} ms \
+13364:                  on the GPU; {back_ms:.1} ms copying back {back_mb:.1} MB), {draws:.0} draws/frame; dropped per frame: \
+13365:                  {dropped:.0} without a host pipeline ({making} being made), {indirect:.0} indirect executions",
+13366:                 making = crate::pipeline::making(),
+13367:             );
+13368:             crate::cardzones::report();
+13369:             crate::shadow::memory_line();
+13370:             if let Some(report) = ON_EVERY_REPORT.get() {
+13371:                 report();
+13372:             }
+13373:             #[cfg(feature = "diagnostics")]
+13374:             {
+13375:                 crate::copystat::log(std::mem::take(&mut self.copy_stats_frames) as f64);
+13376:                 let reports = ON_REPORT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+13377:                 for report in reports {
+13378:                     report();
+13983:     pub(crate) fn video_memory(&self) -> Option<[u64; 4]> {
+13984:         let adapter = self.adapter.as_ref()?;
+13985:         let mut own = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+13986:         let mut shared = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+13987:         // SAFETY: plain queries that fill our structures.
+13988:         unsafe {
+13989:             adapter
+13990:                 .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut own)
+13991:                 .ok()?;
+13992:             adapter
+13993:                 .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &mut shared)
+13994:                 .ok()?;
+13995:         }
+13996:         // The card's budget moved by 256 MB or more since the last look:
+13997:         // said at once, with what was in use at the last look, so the log
+13998:         // has the moment. (It fell from 11,242 MB to some 10,300 MB with
+13999:         // the first world frame in seven runs, and the memory line,
+14000:         // seconds later, was the first to show it. We reserve nothing
+14001:         // and make the swap chain once, at the start.)
+14002:         static LAST: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+14003:         let now = [own.Budget, own.CurrentUsage, shared.CurrentUsage];
+14004:         let last = [0, 1, 2].map(|i| LAST[i].swap(now[i], Ordering::Relaxed));
+14005:         if last[0] != 0 && last[0].abs_diff(own.Budget) >= (256u64 << 20) {
+14006:             tracing::debug!(
+14007:                 "card memory: the system changed its budget from {} MB to {} MB (frame {}); at the last look {} MB of \
+14008:                  the card's and {} MB of the PC's shared memory were in use",
+14009:                 last[0] >> 20,
+14010:                 own.Budget >> 20,
+14011:                 crate::frame::current(),
+14012:                 last[1] >> 20,
+14013:                 last[2] >> 20
+14014:             );
+14015:             self.log_video_memory("right after that change");
+14016:         }
+3://! performance panel (`crate::overlay::perf`).
+28://! What is done with the account, the card's budget and what each pool
+80:    /// card, indirect work's budget and arguments, the shift table
+266:const KEY: GUID = GUID::from_u128(0x2b7e_41c9_d305_4a86_b1f2_6c0e_93a5_d71b);
+328:/// (`crate::texheap::bytes`, under the allocator's budget lock, which it
+329:/// writes only when it asks the system for the budget; no lock of the
+372:const EVERY: Duration = Duration::from_secs(30);
+375:/// the card's use was above its budget at the last look.
+381:/// [`EVERY`], and at once when the card's use first passes its budget.
+387:    let over = groups.is_some_and(|[own, _]| own[1] > own[0]);
+388:    let was_over = OVER.swap(over, Ordering::Relaxed);
+389:    let passed = over && !was_over;
+400:fn line(groups: Option<[[u64; 4]; 2]>, passed: bool) {
+422:                "the system's count: the card's own memory in use {} of a budget of {}, the PC's shared with the card in \
+436:        if passed { ", as the card's use passes its budget" } else { "" },
+.agents/analysis-plan.json
+.agents/config.json
+.agents/review.schema.json
+.gitignore
+AGENTS.md
+CLAUDE.md
+PLAN.md
+STATUS.md
+benchmarks/VUMA/baseline/play.log
+benchmarks/VUMA/baseline/stats.json
+benchmarks/VUMA/baseline/system.log
+knowledge/INDEX.md
+knowledge/coverage.json
+knowledge/decisions.jsonl
+knowledge/findings.jsonl
+knowledge/missions/M01.json
+knowledge/missions/M02.json
+knowledge/reviews/M01.json
+knowledge/reviews/M02.json
+knowledge/vuma/STATE.md
+knowledge/vuma/V00.md
+knowledge/vuma/V01.md
+knowledge/vuma/ctx-V00.md
+knowledge/vuma/ctx-V01.md
+knowledge/vuma/reviews/V00-r1.json
+knowledge/vuma/reviews/V00-r1.log.txt
+knowledge/vuma/reviews/V00-r1.meta.json
+knowledge/vuma/reviews/V00-r1.prompt.txt
+knowledge/vuma/reviews/V00-r2.json
+knowledge/vuma/reviews/V00-r2.log.txt
+knowledge/vuma/reviews/V00-r2.meta.json
+knowledge/vuma/reviews/V00-r2.prompt.txt
+knowledge/vuma/reviews/V00-r2.stdout.txt
+knowledge/vuma/reviews/V00-r3.json
+knowledge/vuma/reviews/V00-r3.log.txt
+knowledge/vuma/reviews/V00-r3.meta.json
+knowledge/vuma/reviews/V00-r3.prompt.txt
+knowledge/vuma/reviews/V00-r3.stdout.txt
+knowledge/vuma/reviews/V00-r4.json
+knowledge/vuma/reviews/V00-r4.log.txt
+knowledge/vuma/reviews/V00-r4.meta.json
+knowledge/vuma/reviews/V00-r4.prompt.txt
+knowledge/vuma/reviews/V00-r4.stdout.txt
+knowledge/vuma/reviews/V01-r1.json
+knowledge/vuma/reviews/V01-r1.log.txt
+knowledge/vuma/reviews/V01-r1.meta.json
+knowledge/vuma/reviews/V01-r1.prompt.txt
+knowledge/vuma/reviews/V01-r1.stdout.txt
+knowledge/vuma/reviews/V01-r2.json
+knowledge/vuma/reviews/V01-r2.log.txt
+knowledge/vuma/reviews/V01-r2.meta.json
+knowledge/vuma/reviews/V01-r2.prompt.txt
+knowledge/vuma/reviews/V01-r2.stdout.txt
+knowledge/vuma/reviews/V01-r3.json
+knowledge/vuma/reviews/V01-r3.log.txt
+knowledge/vuma/reviews/V01-r3.meta.json
+knowledge/vuma/reviews/V01-r3.prompt.txt
+knowledge/vuma/reviews/V01-r3.stdout.txt
+knowledge/vuma/reviews/V01-r4.json
+knowledge/vuma/reviews/V01-r4.log.txt
+knowledge/vuma/reviews/V01-r4.meta.json
+knowledge/vuma/reviews/V01-r4.prompt.txt
+knowledge/vuma/reviews/V01-r4.stdout.txt
+knowledge/vuma/reviews/V01-r5.json
+knowledge/vuma/reviews/V01-r5.log.txt
+knowledge/vuma/reviews/V01-r5.meta.json
+knowledge/vuma/reviews/V01-r5.prompt.txt
+knowledge/vuma/reviews/V01-r5.stdout.txt
+tools/optimization/README.md
+tools/optimization/build_embeddings_gpu.py
+tools/optimization/expand_context.py
+tools/optimization/mission.py
+tools/optimization/rag.py
+tools/optimization/rag_core.py
+tools/optimization/rag_memory.py
+tools/optimization/rebuild_index.py
+tools/optimization/requirements-embeddings.lock.txt
+tools/optimization/requirements-rocm.lock.txt
+tools/optimization/requirements.lock.txt
+tools/optimization/scip_pb2.py
+tools/optimization/search_code.py
+tools/optimization/upstream.py
+tools/vuma/logstats.py
+tools/vuma/review.py
+
+hook: PostToolUse
+hook: PostToolUse Completed
+codex
+The source confirms the two round-six corrections. Snapshot statistics count backing acquisitions and bytes selected for copying, while the settle counters use different reset intervals. I’m checking how those limits affect the V03 measurement plan.
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rtk rg -n 'V02|V03|0\\.3 MB|copies|a6436' knowledge/vuma/V00.md knowledge/vuma/STATE.md; rtk rg -n 'M02|larp-gpu' knowledge/INDEX.md; rg -n 'frames[:}.]|late_line|card_clock_line' crates/larp-gpu/src/host.rs | Select-Object -Last 45; git merge-base --is-ancestor 672756a upstream/main; Write-Output "'$LASTEXITCODE; rtk rg -n '"'APPROVED|CHANGES_REQUESTED' knowledge/vuma/reviews/V02-r6* --glob '*.json'" in C:\Users\qperr\larp-amd
+ exited 1 in 252ms:
+knowledge/vuma/STATE.md:7:| V02 current implementation | todo | | |
+knowledge/vuma/STATE.md:8:| V03 instrumentation + runs | todo | | |
+knowledge/vuma/STATE.md:9:| V04–V06 optimizations | todo (only if V03 evidence justifies) | | |
+knowledge/vuma/V00.md:24:- **reported layer copies: median 0.1 ms / 0.3 MB per frame (max 0.4 MB); copy-back median 0.0 MB.** This is the layer's own "copies" counter; whether it covers all RAM↔VRAM traffic (e.g. uploads through other paths, WDDM paging) is not established yet and is checked in V02/V03.
+knowledge/vuma/V00.md:25:- Memory lines (27): process private resident median 11,115 MB, max 12,986 MB; host copies of title memory max 6,964 objects / 1,107 MB; objects waiting for a submission median 1,869, max 4,859.
+knowledge/vuma/V00.md:28:## Initial assessment (open hypotheses for V03, not conclusions)
+8:- [M01](missions/M01.json) — Workspace = 10 library crates + 1 binary (apps/larp, CLI 'larp'). Foundation crates: larp-core (config, repo-write policy, logging, i18n, pad) used by nearly every crate; larp-pe (read-only PE32+/import-lib parser) used by app, loader and hle; larp-tracy (Tracy macros that compile to nothing without the feature) used by app, loader, hle, gpu, shader, pipeline. Runtime flow of `larp run --execute`: larp-loader prepares/maps the original x86-64 Xbox PE natively (using larp-pe layout), larp-hle resolves imports (own modules > host pass-through > stub), app installs title-specific hooks (larp-game data) then spawns the title main thread. The title calls our D3D12.X objects (larp-gpu) directly through vtables; with put-limits at zero every list command is a call into list.rs. Draw/dispatch/mesh entries go through with_state (per-list Mutex<State>) -> draw.rs prepare/bind (redundant-state elision already present) -> host D3D12 list; other commands such as barriers call host_list and the host list directly without that mutex. Queue execute -> Host::submit (global submission lock, settle/sweep/deferred title-memory refreshes) -> host ExecuteCommandLists; present releases held work. Shaders are translated by larp-shader and host pipelines made on a background worker pool, cached on disk via larp-pipeline; a draw whose pipeline is not made can wait on the title thread within a shared per-frame budget (default 500 ms, may build the graphics pipeline in place) and is dropped if still not ready. Application sources at HEAD are identical to baseline 6b5c936 and upstream/main has no commits beyond HEAD. Hot-path candidates and any frame-time/visual effects of pipeline waits are static hypotheses only; nothing was measured. Coverage gaps: no benches; list.rs, queue.rs, primitive.rs have no unit tests; draw.rs has two tests (one ignored, needs D3D12). ([review](reviews/M01.json))
+10:## larp-gpu
+12:- [M02](missions/M02.json) — larp-gpu memory management at HEAD (application sources identical to baseline 6b5c936; upstream/main has no commits beyond HEAD, so there are no upstream fixes to duplicate) already has many memory optimizations. Placed-buffer suballocation from 128 MiB heaps (heaps.rs) uses fullest-heap-first selection, coalesces freed pieces and keeps one spare empty heap per kind. Streamed textures go into D3D12MA heaps with 4 KiB placement for small textures (texheap.rs). Ray-tracing and geometry buffers are reserved (sparse) buffers mapped in 64 KiB-tile chunks; mapping calls are batched per (resource, heap), and a chunk is unmapped after it has gone unused for 2 s (sparse.rs). The alias pool's host copies share heap memory on cards with a budget under 10 GiB (poolheap.rs, cardmem.rs). One card budget governs everything: target = budget minus max(1/16, 256 MiB), copies may be placed on the card only below 4/5 of the budget (cardmem.rs). Kept (unused, complete) mip textures form an LRU cache that Store::trim shrinks, at most once per frame, until texture-heap free space plus recently dropped bytes covers use + reserve - target; an optional LARP_KEPT_MIPS_MB cap exists because free space counts unusable holes (#889) (mips.rs). Per-pool VRAM/RAM accounting is always on (hostmem.rs). Uploads use 16 MiB arenas (staging.rs). Host copies of title memory are refreshed per 64 KiB page using write-watch (watch.rs, shadow.rs). Snapshot buffers are pooled for reuse (shadow.rs). Copies in card memory keep a buffer of hashes, not a full-size twin (host.rs). The by-address directory lives in card memory and refreshes skip copies idle for 8 frames (memory.rs). Readback reads never wait on a fence (copyback.rs). Streamed geometry pieces (pieces.rs) sit in 256 MiB reserved buffers mapped in 4 MiB chunks only where pieces lie. They are placed first fit, uploaded from the arena's system copy on the making thread (256 MiB waiting bound), and their space is reused only after in-flight submissions finish; large buffers are never released. The graphics heap (heapfeed.rs) is one card-resident copy fed only from title write announcements through reused staging arenas, with no readback or compare. GPU-owned write-combined-heap buffers (wcheap.rs: UAV/copy-destination binds, taken at creation) have card copies that are never refreshed, snapshotted, compared or written back; they get whole-buffer uploads at creation and each write-lock close through reused staging arenas, and are untaken at release. Readback objects (copyback/readbacks.rs) are also GPU-owned: only declared-written ranges are copied behind their writers into up to 4 reused read-back buffers per object, and land in title memory after completion without fence waits; CPU writes are found by whole-object hashing at lock close. Ray-tracing memory (rt.rs) uses reserved 64 KiB-chunk blocks released at the title's free behind in-flight work, and 4 MiB heap-placed slabs of 256 B leases for prebuilt structures, whose leases return only after every top level and list that could name them is gone. Candidates below are static hypotheses only; nothing was measured or benchmarked. ([review](reviews/M02.json))
+556:pub(crate) fn copy_line(frames: f64) {
+644:/// for seconds, and at many frames per second not for many frames. (A title
+646:pub(crate) fn long_ago(moment: u64, ms: u64, frames: u64) -> bool {
+1622:fn card_clock_line(frames: f64, ms: f64) -> f64 {
+5995:fn late_line(frames: f64) {
+13008:    frames: u32,
+13010:    copy_stats_frames: u64,
+13028:            frames: 0,
+13030:            copy_stats_frames: 0,
+13056:                "times between presents over {} frames: shortest {:.1} ms, median {:.1}, 95th percentile {:.1}, 99th \
+13176:        late_line(frames);
+13197:        crate::overlay::perf::second(card_clock_line(frames, ms), copy_mb);
+0
+rg: knowledge/vuma/reviews/V02-r6*: IO error for operation on knowledge/vuma/reviews/V02-r6*: La syntaxe du nom de fichier, de répertoire ou de volume est incorrecte. (os error 123)
+
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$a=Get-Content crates/larp-gpu/src/host.rs; foreach($slice in @(@(11844,11914),@(13043,13087))){for($i=$slice[0];$i -le $slice[1];$i++){ '"'{0}: {1}' -f "'$i,$a[$i-1] }}; rtk rg -n '"'fn copy_mapped|fn title_written|fn stale_under_flights|WHY_STALE|GPU_TIMING' crates/larp-gpu/src/host.rs" in C:\Users\qperr\larp-amd
+ succeeded in 241ms:
+11844:                 &Step::Copy(dst, src, len, made) => {
+11845:                     #[cfg(feature = "diagnostics")]
+11846:                     {
+11847:                         add(C::Copies, 1);
+11848:                         add(C::CopyBytes, len as u64);
+11849:                     }
+11850:                     #[cfg(not(feature = "diagnostics"))]
+11851:                     let _ = made;
+11852:                     // On the card, behind the flights ([`copy_late`]).
+11853:                     if let Some((source, dest, extra)) = PLANNED.with(|p| match p.borrow().get(&(step as *const Step as usize)) {
+11854:                         Some(Planned::Copy(a, b, _, _, extra)) => Some((a.clone(), b.clone(), extra.clone())),
+11855:                         _ => None,
+11856:                     }) {
+11857:                         self.copy_on_card(&source, &dest, dst, src, len, batch);
+11858:                         CARD_ORDER[0].fetch_add(1, Ordering::Relaxed);
+11859:                         CARD_ORDER[1].fetch_add(len as u64, Ordering::Relaxed);
+11860:                         // Other copies over the destination's bytes that the
+11861:                         // submission refreshes after the copy: the same.
+11862:                         for (other, a, b) in &extra {
+11863:                             self.copy_on_card(&source, other, *a, src + (a - dst), b - a, batch);
+11864:                             CARD_ORDER[8].fetch_add(1, Ordering::Relaxed);
+11865:                         }
+11866:                         #[cfg(feature = "diagnostics")]
+11867:                         crate::safecopy::count_step(made, crate::safecopy::how::CARD, len);
+11868:                         continue;
+11869:                     }
+11870:                     batch.title_written();
+11871:                     let _phase = crate::vmcalls::enter(crate::vmcalls::Phase::Steps);
+11872:                     let read = crate::safecopy::step();
+11873:                     copy_mapped(dst as *mut u8, src as *const u8, len, true);
+11874:                     #[cfg(feature = "diagnostics")]
+11875:                     crate::safecopy::count_step(made, read.how(), len);
+11876:                     drop(read);
+11877:                     // With the submission's one asking: the journal learns it.
+11878:                     crate::watch::wrote(dst, len);
+11879:                     len
+11880:                 }
+11881:                 &Step::Fill(dst, src, len, made) => {
+11882:                     #[cfg(feature = "diagnostics")]
+11883:                     {
+11884:                         add(C::Copies, 1);
+11885:                         add(C::CopyBytes, len as u64);
+11886:                     }
+11887:                     #[cfg(not(feature = "diagnostics"))]
+11888:                     let _ = made;
+11889:                     // On the card, in the list's prelude ([`fill_late`]).
+11890:                     if let Some((shadow, chunk, at, from)) = PLANNED.with(|p| match p.borrow().get(&(step as *const Step as usize)) {
+11891:                         Some(Planned::Fill(shadow, chunk, at, from, ..)) => Some((shadow.clone(), chunk.clone(), *at, *from)),
+11892:                         _ => None,
+11893:                     }) {
+11894:                         // The title's bytes there first (the refresh leaves
+11895:                         // what the shaders are writing alone); they go up
+11896:                         // ahead of the lists.
+11897:                         batch.add(&shadow, src, len, Ask::sized(Who::Fill, len as u64));
+11898:                         self.card_fills.lock().unwrap_or_else(|e| e.into_inner()).push((chunk, at, shadow, from, len as u64));
+11899:                         FILL_LATE[0].fetch_add(1, Ordering::Relaxed);
+11900:                         FILL_LATE[4].fetch_add(len as u64, Ordering::Relaxed);
+11901:                         #[cfg(feature = "diagnostics")]
+11902:                         crate::safecopy::count_step(made, crate::safecopy::how::CARD, len);
+11903:                         continue;
+11904:                     }
+11905:                     let _phase = crate::vmcalls::enter(crate::vmcalls::Phase::Steps);
+11906:                     // Its source in place where views the runtime mapped
+11907:                     // show it (`crate::safecopy::read`).
+11908:                     let read = crate::safecopy::step();
+11909:                     copy_mapped(dst as *mut u8, src as *const u8, len, false);
+11910:                     #[cfg(feature = "diagnostics")]
+11911:                     crate::safecopy::count_step(made, read.how(), len);
+11912:                     drop(read);
+11913:                     len
+11914:                 }
+13043:     /// not say. The title moves its world by the time its frame before took,
+13044:     /// so what shows as uneven motion is the change from
+13045:     /// one time to the next.
+13046:     fn intervals_line(&mut self) {
+13047:         let mut times = std::mem::take(&mut self.intervals);
+13048:         if times.len() >= 2 {
+13049:             let mut steps: Vec<u32> = times.windows(2).map(|w| w[0].abs_diff(w[1])).collect();
+13050:             times.sort_unstable();
+13051:             steps.sort_unstable();
+13052:             let at = |sorted: &[u32], share: f64| {
+13053:                 f64::from(sorted[((sorted.len() - 1) as f64 * share).round() as usize]) / 1e3
+13054:             };
+13055:             tracing::info!(
+13056:                 "times between presents over {} frames: shortest {:.1} ms, median {:.1}, 95th percentile {:.1}, 99th \
+13057:                  {:.1}, longest {:.1}; change from one to the next: median {:.1} ms, 95th percentile {:.1}, largest {:.1}",
+13058:                 times.len(),
+13059:                 at(&times, 0.0),
+13060:                 at(&times, 0.5),
+13061:                 at(&times, 0.95),
+13062:                 at(&times, 0.99),
+13063:                 at(&times, 1.0),
+13064:                 at(&steps, 0.5),
+13065:                 at(&steps, 0.95),
+13066:                 at(&steps, 1.0),
+13067:             );
+13068:         }
+13069:         times.clear();
+13070:         self.intervals = times;
+13071:     }
+13072: 
+13073:     /// Counts a presented frame.
+13074:     fn frame(&mut self, hwnd: HWND) {
+13075:         let now = std::time::Instant::now();
+13076:         if let Some(before) = self.presented.replace(now) {
+13077:             self.intervals.push((now - before).as_micros().min(u128::from(u32::MAX)) as u32);
+13078:         }
+13079:         #[cfg(feature = "diagnostics")]
+13080:         tracing::trace!(target: "larp_gpu::frame", token = crate::frame::current(), "present: counted");
+13081:         #[cfg(feature = "diagnostics")]
+13082:         crate::copystat::presented();
+13083:         self.frames += 1;
+13084:         #[cfg(feature = "diagnostics")]
+13085:         {
+13086:             self.copy_stats_frames += 1;
+13087:         }
+2326:    /// With `LARP_GPU_TIMING`: a GPU timestamp before each noted command
+2861:/// ones logged with their commands (`LARP_GPU_TIMING`, diagnostics
+2866:    *ON.get_or_init(|| std::env::var_os("LARP_GPU_TIMING").is_some())
+3851:/// always but in the timing run (`LARP_GPU_TIMING`, which waits for
+3950:    *ON.get_or_init(|| std::env::var_os("LARP_GPU_TIMING").is_none())
+4684:const WHY_STALE: usize = 5;
+5619:fn stale_under_flights(runs: &[&HostList]) -> bool {
+6012:        s[WHY_STALE],
+6046:            w[WHY_STALE],
+9629:                    self.settle(&mut submitted, WHY_STALE);
+9910:        // Diagnostics: each list on its own, timed (`LARP_GPU_TIMING`).
+12185:    fn title_written(&mut self) {
+12270:pub(crate) fn copy_mapped(dst: *mut u8, src: *const u8, len: usize, title_dst: bool) {
+
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rtk rg -n 'the relay per frame|host copies in the card.s memory:|our passes over copies in the card.s memory per frame|changes of title memory.s mapping per frame|readback objects. locks per frame|copies back of readback objects|the fed graphics heap per frame|write watch calls by the range asked|write-watch askings ms|submission:.*waiting for the card|copying back ms|copies ms' crates/larp-gpu/src; Get-Content knowledge/vuma/reviews/V02-r6.json -Raw; Get-Content knowledge/vuma/reviews/V02-r6.stdout.txt -TotalCount 5" in C:\Users\qperr\larp-amd
+ succeeded in 131ms:
+crates/larp-gpu/src\watch.rs:1779:            "  write watch calls by the range asked, per frame {:.1} over {distinct} distinct ranges; the most asked: {}",
+crates/larp-gpu/src\vmcalls.rs:135:    "submission: waiting for the card",
+crates/larp-gpu/src\vmcalls.rs:434:            "  changes of title memory's mapping per frame, from {from}: {:.0} calls mapping {:.0} pages, {:.0} calls \
+crates/larp-gpu/src\heapfeed.rs:1497:        "the fed graphics heap per frame: copies queued (MB) at cache write-backs {:.1} ({:.2}), the frame heaps' flip \
+crates/larp-gpu/src\copyback\readbacks.rs:747:        "  copies back of readback objects (the GPU's from their creation, copied back behind the submissions that \
+crates/larp-gpu/src\copyback\readbacks.rs:778:        "  readback objects' locks per frame: read locks {:.2}: every copy sent had landed (the newest GPU write \
+crates/larp-gpu/src\host.rs:6235:            "the relay per frame: {:.1} flights landed in {:.1} landings by the thread that copies back, \
+crates/larp-gpu/src\host.rs:12980:        larp_tracy::plot!("copies ms", d[6] / 1e3);
+crates/larp-gpu/src\host.rs:12982:        larp_tracy::plot!("copying back ms", d[8] / 1e3);
+crates/larp-gpu/src\host.rs:12992:            larp_tracy::plot!("write-watch askings ms", d[16] / 1e3);
+crates/larp-gpu/src\host.rs:13207:                    "our passes over copies in the card's memory per frame: {passes:.0} hash passes over {pieces:.0} pieces after \
+crates/larp-gpu/src\host.rs:13222:                    "changes of title memory's mapping per frame: {changes:.0}, {waiting:.1} ms of them waiting for reads in place, \
+crates/larp-gpu/src\host.rs:13295:                    "host copies in the card's memory: {} copies {} MB, their bytes from before {} MB; per frame: \
+
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: context-mode/ctx_execute started
+mcp: context-mode/ctx_execute (completed)
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$a=Get-Content crates/larp-gpu/src/host.rs; foreach($slice in @(@(3021,3051),@(12976,12994),@(13203,13211),@(14199,14230))){for($i=$slice[0];$i -le $slice[1];$i++){ '"'{0}: {1}' -f "'$i,$a[$i-1] }}; rtk rg -n '"'FINAL_CHECK|profile.tracy|"'^tracy'"' crates/larp-gpu/src apps/larp/Cargo.toml Cargo.toml" in C:\Users\qperr\larp-amd
+ succeeded in 199ms:
+3021: /// filled at submission, root views not on a 256-byte line, made
+3022: /// rectangles, replay tables) is in the card's memory, mapped for the CPU
+3023: /// to write, where the host has such heaps.
+3024: ///
+3025: /// Upload memory is where vkd3d-proton chooses: in the card's memory
+3026: /// through the large BAR, within a budget of a sixteenth of the card, as
+3027: /// long as nothing was ever made in a GPU upload heap; from the first such
+3028: /// buffer on (the walks' page directory, `crate::memory`, or windows with
+3029: /// [`crate::shadow`]'s mapped windows) every upload buffer made is in the
+3030: /// PC's memory ("UPLOAD_HEAP memory will not use ReBar memory because the
+3031: /// game has allocated memory from the GPU_UPLOAD_HEAP in the past",
+3032: /// `libs/vkd3d/memory.c`), and every draw's constants are read over the
+3033: /// bus. A buffer asked for in a GPU upload heap is in the card's memory
+3034: /// whatever was made before. The CPU only writes scratch memory (fills at
+3035: /// submission, tables when recording); nothing reads it back.
+3036: ///
+3037: /// Scratch chunks made in the card's memory, and their bytes.
+3038: pub(crate) static SCRATCH_ON_CARD: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::AtomicU64::new(0) }; 2];
+3039: 
+3040: /// A buffer of `size` bytes for scratch memory: in the card's memory
+3041: /// ([`SCRATCH_ON_CARD`]) if the host can, else upload memory.
+3042: #[track_caller]
+3043: fn scratch_buffer(host: &Host, size: u64) -> Option<(ID3D12Resource, *mut u8)> {
+3044:     if let Some(made) = host.card_mapped_buffer(Pool::Bind, size) {
+3045:         crate::made::at("card-mapped buffer", size);
+3046:         SCRATCH_ON_CARD[0].fetch_add(1, Ordering::Relaxed);
+3047:         SCRATCH_ON_CARD[1].fetch_add(size, Ordering::Relaxed);
+3048:         return Some(made);
+3049:     }
+3050:     host.upload_buffer(Pool::Bind, size)
+3051: }
+12976:         larp_tracy::plot!("pipelines being made", crate::pipeline::making() as f64);
+12977:         larp_tracy::plot!("submissions", d[3]);
+12978:         larp_tracy::plot!("submissions: preparing ms", d[4] / 1e3);
+12979:         larp_tracy::plot!("submissions: waiting for the card ms", d[5] / 1e3);
+12980:         larp_tracy::plot!("copies ms", d[6] / 1e3);
+12981:         larp_tracy::plot!("copies MB", d[7] / 1e6);
+12982:         larp_tracy::plot!("copying back ms", d[8] / 1e3);
+12983:         larp_tracy::plot!("copying back MB", d[9] / 1e6);
+12984:         #[cfg(feature = "diagnostics")]
+12985:         {
+12986:             larp_tracy::plot!("title copies", d[10]);
+12987:             larp_tracy::plot!("title copies MB", d[11] / 1e6);
+12988:             larp_tracy::plot!("refreshes", d[12]);
+12989:             larp_tracy::plot!("refreshes MB", d[13] / 1e6);
+12990:             larp_tracy::plot!("list calls", d[14]);
+12991:             larp_tracy::plot!("list calls ms", d[15] / 1e6);
+12992:             larp_tracy::plot!("write-watch askings ms", d[16] / 1e3);
+12993:         }
+12994:     }
+13203:         {
+13204:             let [passes, pieces, compares] = [0, 1, 2].map(|i| CARD_PASSES[i].swap(0, Ordering::Relaxed) as f64 / frames);
+13205:             if passes + compares > 0.0 {
+13206:                 tracing::debug!(
+13207:                     "our passes over copies in the card's memory per frame: {passes:.0} hash passes over {pieces:.0} pieces after \
+13208:                      ranges were sent up, {compares:.0} compare passes"
+13209:                 );
+13210:             }
+13211:         }
+14199:     pub(crate) fn card_mapped_buffer_as(
+14200:         &self,
+14201:         pool: Pool,
+14202:         size: u64,
+14203:         uav: bool,
+14204:     ) -> Option<(ID3D12Resource, *mut u8)> {
+14205:         static SUPPORTED: OnceLock<bool> = OnceLock::new();
+14206:         let supported = *SUPPORTED.get_or_init(|| {
+14207:             let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS16::default();
+14208:             // SAFETY: a plain query into a struct of its size.
+14209:             let asked = unsafe {
+14210:                 self.device.CheckFeatureSupport(
+14211:                     D3D12_FEATURE_D3D12_OPTIONS16,
+14212:                     (&raw mut options).cast(),
+14213:                     size_of_val(&options) as u32,
+14214:                 )
+14215:             };
+14216:             asked.is_ok() && options.GPUUploadHeapSupported.as_bool()
+14217:         });
+14218:         if !supported {
+14219:             return None;
+14220:         }
+14221:         let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_GPU_UPLOAD, ..Default::default() };
+14222:         let desc = D3D12_RESOURCE_DESC {
+14223:             Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
+14224:             Width: size.max(1),
+14225:             Height: 1,
+14226:             DepthOrArraySize: 1,
+14227:             MipLevels: 1,
+14228:             SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+14229:             Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+14230:             Flags: if uav { D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS } else { D3D12_RESOURCE_FLAG_NONE },
+apps/larp/Cargo.toml:38:tracy = ["larp-tracy/tracy"]
+Cargo.toml:79:# (`cargo build --profile tracy -p larp --features tracy`), in its own
+Cargo.toml:81:[profile.tracy]
+crates/larp-gpu/src\wcheap.rs:31://! in the frame lines ([`report`]); `LARP_WCHEAP_FINAL_CHECK=1` checks
+crates/larp-gpu/src\wcheap.rs:1339:            "  write-combined heap checked (LARP_WCHEAP_FINAL_CHECK) per frame: {:.0} ranges checksummed again \
+crates/larp-gpu/src\finals.rs:636:/// The class's check switch (`LARP_STREAMED_FINAL_CHECK=1`,
+crates/larp-gpu/src\finals.rs:637:/// `LARP_WCHEAP_FINAL_CHECK=1`): whether the title's bytes of final
+crates/larp-gpu/src\finals.rs:651:                    "LARP_STREAMED_FINAL_CHECK",
+crates/larp-gpu/src\finals.rs:652:                    "streamed chunks checked (LARP_STREAMED_FINAL_CHECK=1): each final range's title bytes are \
+crates/larp-gpu/src\finals.rs:656:                    "LARP_WCHEAP_FINAL_CHECK",
+crates/larp-gpu/src\finals.rs:657:                    "write-combined heap checked (LARP_WCHEAP_FINAL_CHECK=1): each final range's title bytes are \
+crates/larp-gpu/src\finals.rs:765:                     (LARP_STREAMED_FINAL_CHECK; said once per range)"
+crates/larp-gpu/src\finals.rs:777:                     (LARP_WCHEAP_FINAL_CHECK; said once per range)"
+crates/larp-gpu/src\streamed.rs:48://! `LARP_STREAMED_FINAL_CHECK=1` checks the title's statement
+crates/larp-gpu/src\streamed.rs:286:            "  streamed chunks checked (LARP_STREAMED_FINAL_CHECK) per frame: {:.0} ranges checksummed again \
+
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "python -c \"from pathlib import Path; s=Path('knowledge/vuma/V02.md').read_text(encoding='utf-8').splitlines(); print([(i,[(c,ord(c)) for c in s[i-1] if ord(c)>127]) for i in [23,38,135]])\"; rg -n 'ctx-V02|V02' tools/vuma/review.py knowledge/vuma/ctx-V02.md | Select-Object -First 12; rtk rg -n 'fn share_pool|fn retire|fn card_before|fn buffer\\(' crates/larp-gpu/src/host.rs crates/larp-gpu/src/cardmem.rs crates/larp-gpu/src/poolheap.rs" in C:\Users\qperr\larp-amd
+ succeeded in 216ms:
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "C:\Program Files\Python311\Lib\encodings\cp1252.py", line 19, in encode
+    return codecs.charmap_encode(input,self.errors,encoding_table)[0]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+UnicodeEncodeError: 'charmap' codec can't encode character '\u2265' in position 9: character maps to <undefined>
+knowledge/vuma/ctx-V02.md:1:Unit V02 (complex, analysis only): lifecycle of title memory from XMem to GPU use in larp-amd, per memory category; meaning of the per-frame counters ("ms preparing: copies C ms X MB; G ms on the GPU; B ms copying back Y MB") and memory-line fields; use of D3D12 GPU upload heaps; existing instrumentation for V03; candidate simplifications labelled HYPOTHESIS.
+knowledge/vuma/ctx-V02.md:2:File under review: knowledge/vuma/V02.md (legend: [S]=observed in source, [M]=reviewed memory M02, [H]=hypothesis; g/ = crates/larp-gpu/src, h/ = crates/larp-hle/src/modules). No code changes.
+knowledge/vuma/ctx-V02.md:5:Round 2 — all 14 findings of V02-r1 were checked against source by the author and applied (see the "Review responses" section at the end of V02.md). Verify the corrections and report any remaining material error.
+knowledge/vuma/ctx-V02.md:7:Round 3 — all 7 findings of V02-r2 verified and applied (card-copy conditions incl. card_ready/allocation; unregister vs retire; GPU-owned vs ordinary windows and GPU_UPLOAD fallback; readback buffer reuse; deferred texture read/detile; snapshot candidate reframed to allocation size; settle line split and MERGE_SETTLES window mismatch). Verify these and report only remaining material errors.
+knowledge/vuma/ctx-V02.md:9:Round 4 — the 5 findings of V02-r3 applied (4 MiB-multiple windows; alias-pool texture vs buffer paths and overlap rule; MAPPED_READ partial accounting; VRAM rows = budget/usage/trims, cadences, no WDDM eviction measurement; runs_left scoped to MERGE_SETTLES[3]/WHY_STALE). Verify these; report only remaining material (medium+) errors.
+knowledge/vuma/ctx-V02.md:11:Round 5 — the 5 findings of V02-r4 applied (by-address copy reclamation triggers; alias-pool owned buffers vs textures; texture readback ordering/initial copy/retirement; DXGI message triggers and cadences; candidate 1 must preserve the merge reference bytes). Verify these; report only remaining material (medium+) errors. V02 is an analysis map for V03 measurements, not an exhaustive specification.
+knowledge/vuma/ctx-V02.md:13:Round 6 — the 2 findings of V02-r5 applied (candidate 4 measurement signals and needed counters; MERGE_SETTLES matched-window aggregation). Verify; report only remaining material (medium+) errors.
+crates/larp-gpu/src/poolheap.rs:174:pub(crate) fn buffer(address: usize, size: u64) -> Option<(ID3D12Heap, u64)> {
+crates/larp-gpu/src/cardmem.rs:259:pub(crate) fn share_pool() -> bool {
+crates/larp-gpu/src/host.rs:1060:pub(crate) fn retire<T: 'static>(object: T) {
+crates/larp-gpu/src/host.rs:1084:pub(crate) fn retire_release<T: Send + 'static>(bytes: usize, object: T) {
+crates/larp-gpu/src/host.rs:1218:pub(crate) fn retired_waiting() -> usize {
+crates/larp-gpu/src/host.rs:7776:    fn card_before(&self, runs: &[&HostList], flown: bool) -> Option<CardPlan> {
+
+hook: PostToolUse
+hook: PostToolUse Completed
+codex
+{
+  "verdict": "APPROVED",
+  "summary": "V02’s frame-counter interpretations and GPU_UPLOAD allocation paths match the source. Both round-six corrections are supported: snapshot statistics require additional allocation counters, and settle comparisons require matched sampling windows weighted by actual frame counts. Application code matches upstream/main, which already includes copy batching and coalescing. No material findings remain. The review was read-only and the game was not run.",
+  "findings": []
+}
+hook: Stop
+hook: Stop
+hook: Stop Completed
+hook: Stop Completed
+tokens used
+66 149

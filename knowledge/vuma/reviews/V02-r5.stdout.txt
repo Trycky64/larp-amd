@@ -1,0 +1,21 @@
+{
+ "verdict": "CHANGES_REQUESTED",
+ "summary": "The frame-counter interpretations and all four GPU_UPLOAD allocation sites are supported by the source. Application code at the requested HEAD matches upstream/main and already includes upload batching and contiguous-copy coalescing. Two material gaps remain in the V03 measurement plan. The review was read-only and the game was not run.",
+ "findings": [
+  {
+   "severity": "medium",
+   "path": "knowledge/vuma/V02.md",
+   "line": 164,
+   "description": "Candidate 4 proposes reducing snapshot allocation size, but the listed instruments cannot measure that outcome. SNAP_STATS reports snapshot backing acquisitions and bytes selected for copying, with no backing capacity. The acquisition counter also increments when pooled() reuses a buffer. The memory line sums only capacity held in the idle pool. See shadow.rs:727–741, 1658–1675, 2346–2364 and host.rs:6153–6171.",
+   "fix": "Identify idle-pool capacity and bytes copied as separate existing signals. Specify that V03 needs live snapshot capacity and fresh allocation bytes to test the allocation-size hypothesis."
+  },
+  {
+   "severity": "medium",
+   "path": "knowledge/vuma/V02.md",
+   "line": 176,
+   "description": "Rescaling a printed MERGE_SETTLES value by the nominal five-second cadence does not produce a matched per-frame rate. The numerator spans the slow gate, but its divisor is the frame count of the latest one-second sample. The reason counts and wait times are separately reset every one-second sample. Frame counts can vary across those samples. See host.rs:5995–6009, 6038–6051, 13091–13101 and 13259–13281.",
+   "fix": "Aggregate reason counts and wait times across the same slow-gate interval using the actual frame counts for each sample. Report the raw merge count and total frames for that interval if exact comparison is needed. Treat reconstruction from rounded log values as approximate."
+  }
+ ]
+}
+VERDICT CHANGES_REQUESTED (V02-r5)

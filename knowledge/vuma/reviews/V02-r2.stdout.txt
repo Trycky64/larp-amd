@@ -1,0 +1,57 @@
+{
+ "verdict": "CHANGES_REQUESTED",
+ "summary": "V02 correctly identifies the CPU-side scope of the INFO copies counter, the default caller wait accounting, the DEBUG queue-occupancy estimate, and all four GPU_UPLOAD allocation sites. The reviewed application source matches upstream/main at 6b5c936, and upstream/main has no commits beyond the requested HEAD. Material lifecycle and measurement errors remain. The review was read-only, and the game was not run.",
+ "findings": [
+  {
+   "severity": "low",
+   "path": "knowledge/vuma/V02.md",
+   "line": 23,
+   "description": "The listed size and budget checks alone do not enable a card copy. `shadow.rs:289-317` also requires `host.card_ready()` and a successful allocation. `host.rs:7610-7619` disables the path if the compare pass cannot be created.",
+   "fix": "Include compare-pass readiness and successful allocation among the conditions, and state that both size thresholds apply to the rounded allocation size."
+  },
+  {
+   "severity": "medium",
+   "path": "knowledge/vuma/V02.md",
+   "line": 33,
+   "description": "`shadow::unregister` removes the registry entry and invalidates descriptor staging. It does not call `host::retire`. The source explicitly says lists that still hold the shadow keep it alive (`shadow.rs:3965-3973`). The cited retirement helper describes a different lifetime mechanism.",
+   "fix": "Describe registry removal separately from release of the final reference. Name retirement only for paths that actually enqueue the resource for retirement."
+  },
+  {
+   "severity": "medium",
+   "path": "knowledge/vuma/V02.md",
+   "line": 36,
+   "description": "The two-way window lifecycle omits GPU-owned loose windows. `shadow.rs:4813-4823` creates a device-local `owned_copy` that holds its own bytes before the mapped/shared choice is reached. Owned windows skip refresh and idle eviction (`shadow.rs:1591-1597, 2757-2762`). Even ordinary windows fall back to `shared_buffer` when GPU_UPLOAD creation or mapping fails despite budget headroom.",
+   "fix": "Distinguish ordinary mirrored windows from GPU-owned windows. Qualify the mapped path on successful GPU_UPLOAD creation and mapping, and include the resource-reference check in the idle rule."
+  },
+  {
+   "severity": "low",
+   "path": "knowledge/vuma/V02.md",
+   "line": 55,
+   "description": "The four retained readback buffers can belong to submissions still in flight. `copyback/readbacks.rs:120-135` checks completion before reusing a retained buffer and inserts newly allocated buffers with the current submission number.",
+   "fix": "State that each object retains up to four buffers, reuses each after its last submission finishes, and allocates an unretained overflow buffer when all four are busy."
+  },
+  {
+   "severity": "medium",
+   "path": "knowledge/vuma/V02.md",
+   "line": 60,
+   "description": "The placement event queues the upload. The texture worker or the first drain to reach the upload reads and detiles the bytes after the event (`texevents.rs:12-27`). Saying the bytes are read at the event obscures the requirement that the title preserve those bytes for the deferred read.",
+   "fix": "Distinguish the event that queues the upload from the deferred read and detiling, then describe steady-state view lookup as using the host texture."
+  },
+  {
+   "severity": "medium",
+   "path": "knowledge/vuma/V02.md",
+   "line": 144,
+   "description": "The baseline already copies only the relevant declared spans into PC snapshots. `shadow.rs:2317-2367` allocates `pooled(self.len)` but schedules copies only for `parts`. The candidate describes existing behavior and associates it with a reduction in snapshot and compare work.",
+   "fix": "Reframe the hypothesis as reducing the allocation size of snapshot backing while preserving range offsets and data still needed by other flights. Measure allocation and retained bytes separately from bytes snapshotted and compared."
+  },
+  {
+   "severity": "medium",
+   "path": "knowledge/vuma/V02.md",
+   "line": 157,
+   "description": "`submissions sent ahead per frame` reports reason counts and aggregate wait time (`host.rs:5999-6021`). Per-reason milliseconds are emitted in the separate `of the waiting for the card in settles` line (`host.rs:6038-6049`). `MERGE_SETTLES` is reset inside the roughly five-second gate but divided by the latest roughly one-second frame count (`host.rs:13091-13101, 13259-13281`). Combining these values as per-frame rates would mix sampling windows.",
+   "fix": "Name the separate timing prefix in section 4 and candidate 7. Document the denominator mismatch for `MERGE_SETTLES` and use matched collection windows when comparing reason counts with wait times."
+  }
+ ]
+}
+VERDICT CHANGES_REQUESTED (V02-r2)
+exit=2

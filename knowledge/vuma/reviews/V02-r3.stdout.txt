@@ -1,0 +1,42 @@
+{
+ "verdict": "CHANGES_REQUESTED",
+ "summary": "The round 3 corrections are supported. The main frame-counter interpretations and all four GPU_UPLOAD allocation sites also check out. Application source at a6436e5 matches upstream/main at 6b5c936. Five material errors remain in the lifecycle and measurement descriptions. The review was read-only and used static evidence.",
+ "findings": [
+  {
+   "severity": "medium",
+   "path": "knowledge/vuma/V02.md",
+   "line": 36,
+   "description": "Loose windows are aligned to a 4 MiB grid, but their backing can span several grid cells. `shadow.rs:4721–4725, 4766–4768` rounds both ends of the requested range. The regression test at `4939–4946` explicitly expects an 8 MiB window for a request crossing one boundary.",
+   "fix": "Describe window lengths as multiples of 4 MiB and explain that a cross-boundary request gets a distinct window covering all touched cells. This matters when interpreting live window bytes and overlapping copies."
+  },
+  {
+   "severity": "medium",
+   "path": "knowledge/vuma/V02.md",
+   "line": 42,
+   "description": "The alias-pool section applies the buffer lifecycle to render targets. `shadow.rs:1999–2010` describes the buffer path, while `resource.rs:2289–2337` creates a host texture, placing it in the pool heap when possible and falling back to a committed texture. The adjacent layout description also implies page-for-page placement. `poolheap.rs:347–373` uses any shared title page to permit overlap between a pair of resources, then chooses a host offset independently.",
+   "fix": "Describe the alias-pool texture and buffer paths separately. State that shared title pages determine which resource pairs may overlap in the host heap, with host offsets determined by size, alignment, and placement."
+  },
+  {
+   "severity": "medium",
+   "path": "knowledge/vuma/V02.md",
+   "line": 108,
+   "description": "`MAPPED_READ` is partial accounting. The only increment sites are the snapshot, initial compare scan, and relay merge (`shadow.rs:2344, 1100, 2485`). The diagnostics slot printed by `host.rs:13148–13157` has no live increment site. The synchronous merge also rereads differing pieces in `shadow.rs:2415–2425` without charging that counter. A near-zero value therefore cannot establish near-zero CPU reads from GPU_UPLOAD.",
+   "fix": "List the three live accounting sites, identify the inactive diagnostics slot and the uncounted synchronous reread, and qualify candidate 1's use of `MAPPED_READ` accordingly."
+  },
+  {
+   "severity": "medium",
+   "path": "knowledge/vuma/V02.md",
+   "line": 125,
+   "description": "The listed VRAM logs report budgets, usage, reservations, and layer cache trims. `cardmem.rs:337–355` counts dropped kept textures, which cannot establish WDDM eviction or demotion. The 30-second gate applies to the host memory account, with an early report on a budget crossing (`hostmem.rs:371–391`). The DXGI budget-change and memory-snapshot messages are event-driven (`host.rs:14005–14015, 14082–14090`).",
+   "fix": "Label the row as budget, usage, and layer cache trims. Give the periodic account line and event-driven messages their respective cadences, and state that these logs cannot measure WDDM evictions."
+  },
+  {
+   "severity": "medium",
+   "path": "knowledge/vuma/V02.md",
+   "line": 159,
+   "description": "Raising `runs_left` targets only the subset of `WHY_STALE` settles caused by the card-copy changed-run cap (`host.rs:5644–5649, 9623–9631`, `shadow.rs:2704–2712`). The `WHY_READ` path checks whether CPU steps read ranges still written by flights (`host.rs:5579–5609, 9607–9617`). It does not consult the cap.",
+   "fix": "Scope the cap hypothesis to `MERGE_SETTLES[3]` and its contribution to `WHY_STALE`. Treat `WHY_READ` as a separate investigation with its own mechanism and measurements."
+  }
+ ]
+}
+VERDICT CHANGES_REQUESTED (V02-r3)
